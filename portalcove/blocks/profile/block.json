@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/block.json",
+  "apiVersion": 3,
+  "name": "portalcove/profile",
+  "version": "0.1.0",
+  "title": "Profile",
+  "category": "widgets",
+  "icon": "screenoptions",
+  "description": "Place a supported saved profile component with its current privacy rules.",
+  "textdomain": "portalcove",
+  "attributes": {
+    "id": {
+      "type": "integer",
+      "default": 0
+    },
+    "revision": {
+      "type": "integer",
+      "default": 0
+    },
+    "instanceKey": {
+      "type": "string",
+      "default": ""
+    }
+  },
+  "supports": {
+    "html": false,
+    "multiple": true,
+    "customClassName": false
+  },
+  "editorScript": "pcov-placement-profile"
+}

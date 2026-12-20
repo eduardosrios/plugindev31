@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/block.json",
+  "apiVersion": 3,
+  "name": "portalcove/directory",
+  "version": "0.1.0",
+  "title": "Directory",
+  "category": "widgets",
+  "icon": "screenoptions",
+  "description": "Place a saved directory configuration with its current visibility rules.",
+  "textdomain": "portalcove",
+  "attributes": {
+    "id": {
+      "type": "integer",
+      "default": 0
+    },
+    "revision": {
+      "type": "integer",
+      "default": 0
+    },
+    "instanceKey": {
+      "type": "string",
+      "default": ""
+    }
+  },
+  "supports": {
+    "html": false,
+    "multiple": true,
+    "customClassName": false
+  },
+  "editorScript": "pcov-placement-directory"
+}

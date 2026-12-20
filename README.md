@@ -6,7 +6,9 @@ The intended experience brings permitted content, profile and dashboard workflow
 
 ## Development status
 
-No release package is available yet. The repository is under active development and does not currently provide an installable plugin. Feature descriptions express the product's direction; they are not completed-feature or compatibility claims.
+The initial plugin source is now available. Development checks have exercised authorized frontend content creation, draft editing, private media, replay handling and notification settings in WordPress on PHP 8.3. Account, profile, guest and dashboard integration is still in progress.
+
+No release package is available yet. This development checkpoint has not completed whole-product QA, compatibility validation or installed-package acceptance. Feature descriptions express the product's direction; they are not completed-feature or compatibility claims.
 
 ## Installation
 

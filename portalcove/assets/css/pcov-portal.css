@@ -1,0 +1,91 @@
+/* PortalCove public shell. All layout selectors remain inside the owned root. */
+.pcov-portal {
+	--pcov-primary: #1047dc;
+	--pcov-secondary: #173775;
+	--pcov-on-primary: #fff;
+	--pcov-sidebar-width: 248px;
+	--pcov-max-width: 1440px;
+	--pcov-min-height: 640px;
+	--pcov-logo-width: 144px;
+	--pcov-logo-height: 48px;
+	position: relative;
+	box-sizing: border-box;
+	color: #17212f;
+	background: #f5f7fb;
+	font-family: system-ui, "Segoe UI", sans-serif;
+	font-size: 14px;
+	line-height: 1.55;
+	text-align: left;
+	width: 100%;
+	min-width: 0;
+	isolation: isolate;
+}
+.pcov-portal *, .pcov-portal *::before, .pcov-portal *::after { box-sizing: border-box; }
+.pcov-portal [hidden] { display: none !important; }
+.pcov-portal a { color: #173775; background-color: transparent; text-decoration: underline; text-underline-offset: 3px; }
+.pcov-portal button { font: inherit; cursor: pointer; }
+.pcov-portal button:disabled { cursor: wait; }
+.pcov-portal :focus-visible { outline: 2px solid #173775; outline-offset: 3px; }
+.pcov-portal.pcov-portal-contained { max-width: var(--pcov-max-width); margin: 24px auto; border: 1px solid #d6dce5; border-radius: 4px; }
+.pcov-portal-canvas { min-height: 100vh; min-height: 100dvh; margin: 0; max-width: none; }
+.pcov-portal-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 24px; min-width: 0; color: #17212f; background: var(--pcov-primary); }
+.pcov-portal-gradient .pcov-portal-header { background: linear-gradient(115deg, var(--pcov-primary), var(--pcov-secondary)); }
+.pcov-portal-brand, .pcov-portal-account { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; min-width: 0; }
+.pcov-portal-brand { max-width: 100%; }
+.pcov-portal-title { margin: 0; padding: 4px 8px; color: #17212f; background: #fff; border-radius: 4px; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.pcov-portal-logo { display: block; object-fit: contain; width: var(--pcov-logo-width); height: var(--pcov-logo-height); max-width: 100%; }
+.pcov-portal-identity { padding: 4px 8px; color: #17212f; background: #fff; border-radius: 4px; overflow-wrap: anywhere; }
+.pcov-portal-account a, .pcov-portal-menu, .pcov-portal-close { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 12px; border: 1px solid #d6dce5; border-radius: 4px; color: #17212f; background: #fff; text-decoration: none; }
+.pcov-portal-workspace { display: flex; min-width: 0; min-height: var(--pcov-min-height); }
+.pcov-portal-navigation { flex: 0 0 var(--pcov-sidebar-width); width: var(--pcov-sidebar-width); min-width: 0; padding: 16px; border-right: 1px solid #d6dce5; color: #17212f; background: #fff; }
+.pcov-portal-navigation ul { padding: 0; margin: 0; list-style: none; }
+.pcov-portal-navigation li { padding: 0; margin: 0 0 4px; list-style: none; }
+.pcov-portal-navigation a { display: flex; align-items: center; min-height: 40px; padding: 8px 12px; border-radius: 4px; color: #17212f; background: #fff; overflow-wrap: anywhere; text-decoration: none; }
+.pcov-portal-navigation a:hover { color: #17212f; background: #f5f7fb; }
+.pcov-portal-navigation a[aria-current="page"] { color: var(--pcov-on-primary); background: var(--pcov-primary); font-weight: 600; }
+.pcov-portal-navigation-account { margin-top: 24px; padding-top: 12px; border-top: 1px solid #d6dce5; }
+.pcov-portal-main { flex: 1 1 auto; min-width: 0; padding: 24px; }
+.pcov-portal-content { min-width: 0; }
+.pcov-portal-content h1 { margin: 0 0 20px; color: #17212f; background: transparent; font-size: 24px; line-height: 1.3; }
+.pcov-portal-content > [data-pcov-panel-body] { min-width: 0; padding: 24px; border: 1px solid #d6dce5; border-radius: 4px; color: #17212f; background: #fff; }
+.pcov-portal-status { margin: 0; color: #526174; background: transparent; }
+.pcov-portal-status:not(:empty) { margin-bottom: 12px; }
+.pcov-portal-status a { display: inline-block; margin-left: 8px; }
+.pcov-portal-local-page { min-width: 0; overflow-wrap: anywhere; }
+.pcov-portal-local-page img, .pcov-portal-local-page video { max-width: 100%; height: auto; }
+.pcov-portal-local-page iframe { max-width: 100%; }
+.pcov-portal-horizontal .pcov-portal-workspace { flex-direction: column; }
+.pcov-portal-horizontal .pcov-portal-navigation { display: flex; flex: 0 0 auto; width: 100%; max-width: 100%; gap: 16px; overflow: auto; border-right: 0; border-bottom: 1px solid #d6dce5; }
+.pcov-portal-horizontal .pcov-portal-navigation ul { display: flex; flex: 1 0 auto; gap: 4px; }
+.pcov-portal-horizontal .pcov-portal-navigation li { margin: 0; }
+.pcov-portal-horizontal .pcov-portal-navigation-account { display: flex; flex: 0 0 auto; margin: 0; padding: 0; border: 0; }
+.pcov-portal-skip { position: absolute; z-index: 20; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; color: #17212f; background: #fff; border: 0; }
+.pcov-portal-skip:focus { left: 12px; top: 8px; width: auto; height: auto; padding: 8px 12px; overflow: visible; clip-path: none; white-space: normal; border: 2px solid #173775; }
+.pcov-portal-backdrop { position: fixed; inset: 0; z-index: 99990; padding: 0; border: 0; border-radius: 0; color: #fff; background: rgb(23 33 47 / 48%); }
+.pcov-portal-button { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 16px; border-radius: 4px; color: var(--pcov-on-primary); background: var(--pcov-primary); text-decoration: none; }
+.pcov-portal-signin { padding: 24px; }
+@media (max-width: 782px) {
+	.pcov-portal-contained { margin: 12px auto; }
+	.pcov-portal-header { padding: 16px; gap: 12px; }
+	.pcov-portal-account { gap: 8px; }
+	.pcov-portal-title { font-size: 18px; }
+	.pcov-portal-workspace { display: block; min-height: 320px; }
+	.pcov-portal-navigation, .pcov-portal-horizontal .pcov-portal-navigation { width: 100%; max-width: 100%; border-right: 0; border-bottom: 1px solid #d6dce5; }
+	.pcov-portal-main { padding: 16px; }
+	.pcov-portal-content > [data-pcov-panel-body] { padding: 16px; }
+	.pcov-portal-ready .pcov-portal-navigation { position: fixed; z-index: 99991; inset: 0 auto 0 0; display: block; width: min(88vw, 360px); height: 100vh; height: 100dvh; padding: 16px; overflow: auto; overscroll-behavior: contain; border: 0; }
+	.pcov-portal-ready:not(.pcov-drawer-open) .pcov-portal-navigation { display: none; }
+	.pcov-portal-ready .pcov-portal-navigation ul { display: block; }
+	.pcov-portal-ready .pcov-portal-navigation-account { display: block; margin-top: 24px; padding-top: 12px; border-top: 1px solid #d6dce5; }
+	.pcov-portal-close { margin-bottom: 16px; }
+}
+@media (max-width: 480px) {
+	.pcov-portal-brand, .pcov-portal-account { width: 100%; }
+	.pcov-portal-account .pcov-portal-menu { margin-left: auto; }
+	.pcov-portal-content h1 { font-size: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.pcov-portal *, .pcov-portal *::before, .pcov-portal *::after { scroll-behavior: auto; }
+}
+
+.pcov-portal-document { margin: 0; padding: 0; color: #17212f; background: #f5f7fb; }

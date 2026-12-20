@@ -1,0 +1,17 @@
+/* Native document cleanup is explicitly selected and reversible. */
+body.pcov-native-child.pcov-native-cleanup #adminmenumain,
+body.pcov-native-child.pcov-native-cleanup #wpadminbar,
+body.pcov-native-child.pcov-native-cleanup #wpfooter {
+    display: none;
+}
+body.pcov-native-child.pcov-native-cleanup #wpcontent,
+body.pcov-native-child.pcov-native-cleanup #wpfooter {
+    margin-left: 0;
+}
+html.pcov-native-cleanup {
+    margin-top: 0 !important;
+    padding-top: 0;
+}
+body.pcov-native-child [hidden] {
+    display: none;
+}

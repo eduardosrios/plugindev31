@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/block.json",
+  "apiVersion": 3,
+  "name": "portalcove/portal",
+  "version": "0.1.0",
+  "title": "Portal",
+  "category": "widgets",
+  "icon": "screenoptions",
+  "description": "Place a saved PortalCove portal with its full navigation shell.",
+  "textdomain": "portalcove",
+  "attributes": {
+    "id": {
+      "type": "integer",
+      "default": 0
+    },
+    "revision": {
+      "type": "integer",
+      "default": 0
+    },
+    "instanceKey": {
+      "type": "string",
+      "default": ""
+    }
+  },
+  "supports": {
+    "html": false,
+    "multiple": false,
+    "customClassName": false
+  },
+  "editorScript": "pcov-placement-portal"
+}
