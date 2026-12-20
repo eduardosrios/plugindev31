@@ -53,6 +53,34 @@ final class Pcov_PlacementProviders {
 	 */
 	private Pcov_FormRuntime $pcov_forms;
 	/**
+	 * Actual saved forms for anonymous guest entry authorization.
+	 *
+	 * @var Pcov_FormService|null
+	 */
+	private ?Pcov_FormService $pcov_form_service;
+
+	/**
+	 * Actual cookie-bound guest workflow, when composed.
+	 *
+	 * @var Pcov_GuestModule|null
+	 */
+	private ?Pcov_GuestModule $pcov_guests;
+
+	/**
+	 * Actual current directory authority.
+	 *
+	 * @var Pcov_Directory|null
+	 */
+	private ?Pcov_Directory $pcov_directory;
+
+	/**
+	 * Actual configured public profile renderer.
+	 *
+	 * @var Pcov_DirectoryModule|null
+	 */
+	private ?Pcov_DirectoryModule $pcov_directory_module;
+
+	/**
 	 * Binds actual current application services.
 	 *
 	 * @since 0.1.0
@@ -61,13 +89,21 @@ final class Pcov_PlacementProviders {
 	 * @param Pcov_WordPressPolicy        $policy Current common policy.
 	 * @param Pcov_Shell                  $shell Actual portal runtime.
 	 * @param Pcov_FormRuntime            $forms Actual member forms.
+	 * @param Pcov_FormService|null       $form_service Actual saved form loader.
+	 * @param Pcov_GuestModule|null       $guests Actual guest coordinator.
+	 * @param Pcov_Directory|null         $directory Current directory authority.
+	 * @param Pcov_DirectoryModule|null   $directory_module Actual directory renderer.
 	 */
-	public function __construct( Pcov_DefinitionRepository $definitions, Pcov_WordPressActorResolver $actors, Pcov_WordPressPolicy $policy, Pcov_Shell $shell, Pcov_FormRuntime $forms ) {
-		$this->pcov_definitions = $definitions;
-		$this->pcov_actors      = $actors;
-		$this->pcov_policy      = $policy;
-		$this->pcov_shell       = $shell;
-		$this->pcov_forms       = $forms;
+	public function __construct( Pcov_DefinitionRepository $definitions, Pcov_WordPressActorResolver $actors, Pcov_WordPressPolicy $policy, Pcov_Shell $shell, Pcov_FormRuntime $forms, ?Pcov_FormService $form_service = null, ?Pcov_GuestModule $guests = null, ?Pcov_Directory $directory = null, ?Pcov_DirectoryModule $directory_module = null ) {
+		$this->pcov_definitions      = $definitions;
+		$this->pcov_actors           = $actors;
+		$this->pcov_policy           = $policy;
+		$this->pcov_shell            = $shell;
+		$this->pcov_forms            = $forms;
+		$this->pcov_form_service     = $form_service;
+		$this->pcov_guests           = $guests;
+		$this->pcov_directory        = $directory;
+		$this->pcov_directory_module = $directory_module;
 	}
 	/**
 	 * Resolves current session authority for the implemented portal component.
@@ -77,7 +113,13 @@ final class Pcov_PlacementProviders {
 	 * @return array|\WP_Error Fresh actor or dependency refusal.
 	 */
 	public function pcov_actor( string $component ): array|\WP_Error {
-		return in_array( $component, array( 'portal', 'form' ), true ) ? $this->pcov_actors->pcov_current_user() : $this->pcov_unavailable();
+		if ( in_array( $component, array( 'directory', 'profile' ), true ) && 0 === get_current_user_id() ) {
+			return $this->pcov_actors->pcov_public( 'directory' );
+		}
+		if ( 'form' === $component && 0 === get_current_user_id() ) {
+			return $this->pcov_actors->pcov_public( 'form' );
+		}
+		return in_array( $component, array( 'portal', 'form', 'directory', 'profile' ), true ) ? $this->pcov_actors->pcov_current_user() : $this->pcov_unavailable();
 	}
 	/**
 	 * Reads current enabled portal metadata after saved audience authorization.
@@ -90,8 +132,43 @@ final class Pcov_PlacementProviders {
 	 * @return array|\WP_Error Safe current metadata or refusal.
 	 */
 	public function pcov_selection( string $component, int $id, array $actor, array $context ): array|\WP_Error {
+		if ( in_array( $component, array( 'directory', 'profile' ), true ) ) {
+			if ( null === $this->pcov_directory ) {
+				return $this->pcov_unavailable();
+			}
+			$selection = $this->pcov_directory->pcov_descriptor( $actor, $id );
+			if ( is_wp_error( $selection ) ) {
+				return $selection;
+			}
+			unset( $selection['labels'] );
+			$selection['component'] = $component;
+			return $selection;
+		}
 		if ( 'form' === $component ) {
-			$model = $this->pcov_forms->pcov_model( $id, array( 'preview_only' => true === ( $context['preview_only'] ?? false ) ) );
+			if ( 0 === get_current_user_id() && false === ( $context['preview_only'] ?? true ) && null !== $this->pcov_form_service && null !== $this->pcov_guests ) {
+				$form = $this->pcov_form_service->pcov_load( $id );
+				if ( ! is_wp_error( $form ) && 'enabled' === $form['status'] && 'post' === $form['target']['kind'] && true === ( $form['workflow']['guest_enabled'] ?? false ) ) {
+					$config   = Pcov_GuestScopes::pcov_configuration( $form );
+					$decision = is_wp_error( $config ) ? $config : $this->pcov_policy->pcov_decide(
+						$actor,
+						'pcov_guest_open',
+						array(
+							'kind'     => 'post',
+							'type'     => $form['target']['type'],
+							'id'       => null,
+							'revision' => null,
+						),
+						array( 'form' => $form )
+					);
+					if ( is_wp_error( $decision ) ) {
+						return $decision;
+					}
+					$model = array( 'form' => $form );
+				}
+			}
+			if ( ! isset( $model ) ) {
+				$model = $this->pcov_forms->pcov_model( $id, array( 'preview_only' => true === ( $context['preview_only'] ?? false ) ) );
+			}
 			if ( is_wp_error( $model ) ) {
 				return $model; }
 			if ( 'enabled' !== $model['form']['status'] ) {
@@ -171,11 +248,32 @@ final class Pcov_PlacementProviders {
 	 * @return array|\WP_Error Scoped objects and actual page count.
 	 */
 	public function pcov_catalog( string $component, array $actor, array $query ): array|\WP_Error {
-		if ( ! in_array( $component, array( 'portal', 'form' ), true ) ) {
+		if ( ! in_array( $component, array( 'portal', 'form', 'directory', 'profile' ), true ) ) {
 			return $this->pcov_unavailable(); }
 		$allowed = $this->pcov_editor_authorize( $actor, $query['editor_post_id'], $component, 'catalog' );
 		if ( true !== $allowed ) {
 			return is_wp_error( $allowed ) ? $allowed : new \WP_Error( 'pcov_forbidden', __( 'This catalog is unavailable.', 'portalcove' ), array( 'status' => 403 ) ); }
+		if ( in_array( $component, array( 'directory', 'profile' ), true ) ) {
+			$settings = $this->pcov_definitions->pcov_get_settings( 'general' );
+			if ( is_wp_error( $settings ) || null === $this->pcov_directory ) {
+				return is_wp_error( $settings ) ? $settings : $this->pcov_unavailable();
+			}
+			$items = array();
+			foreach ( array_keys( $settings['values']['directories'] ?? array() ) as $directory_id ) {
+				if ( ! is_int( $directory_id ) || 1 > $directory_id ) {
+					continue;
+				}
+				$selection = $this->pcov_directory->pcov_descriptor( $actor, $directory_id );
+				if ( is_wp_error( $selection ) || ( '' !== $query['search'] && false === stripos( $selection['label'], $query['search'] ) ) ) {
+					continue;
+				}
+				$items[] = array( 'id' => $directory_id );
+			}
+			return array(
+				'items'       => array_slice( $items, ( $query['page'] - 1 ) * 20, 20 ),
+				'total_pages' => (int) ceil( count( $items ) / 20 ),
+			);
+		}
 		$scope = $this->pcov_policy->pcov_scope(
 			$actor,
 			'pcov_definition_read',
@@ -278,6 +376,18 @@ final class Pcov_PlacementProviders {
 	 * @return string|\WP_Error Actual authorized form or refusal.
 	 */
 	public function pcov_render_form( int $id, array $options ): string|\WP_Error {
+		if ( 0 === get_current_user_id() && null !== $this->pcov_form_service && null !== $this->pcov_guests ) {
+			$form = $this->pcov_form_service->pcov_load( $id );
+			if ( is_wp_error( $form ) ) {
+				return $form;
+			}
+			if ( 'post' === $form['target']['kind'] && true === ( $form['workflow']['guest_enabled'] ?? false ) ) {
+				$current = $this->pcov_guests->pcov_current( $id );
+				if ( is_wp_error( $current ) ) {
+					return in_array( $current->get_error_code(), array( 'pcov_guest_cookie_missing', 'pcov_not_found', 'pcov_guest_changed' ), true ) ? $this->pcov_guests->pcov_render_entry( $id ) : $current;
+				}
+			}
+		}
 		return $this->pcov_forms->pcov_render( $id, array( 'placement_key' => $options['placement_key'] ) );
 	}
 	/**
@@ -297,6 +407,122 @@ final class Pcov_PlacementProviders {
 			)
 		);
 	}
+	/**
+	 * Renders the actual current directory on its native embedding page.
+	 *
+	 * @since 0.1.0
+	 * @param int   $id Saved directory identity.
+	 * @param array $options Trusted placement context.
+	 * @return string|\WP_Error Actual currently authorized directory.
+	 */
+	public function pcov_render_directory( int $id, array $options ): string|\WP_Error {
+		return $this->pcov_directory_placement( $id, $options, false, false );
+	}
+
+	/**
+	 * Renders only the selected public profile component.
+	 *
+	 * @since 0.1.0
+	 * @param int   $id Saved directory identity.
+	 * @param array $options Trusted placement context.
+	 * @return string|\WP_Error Actual currently authorized public profile.
+	 */
+	public function pcov_render_profile( int $id, array $options ): string|\WP_Error {
+		return $this->pcov_directory_placement( $id, $options, true, false );
+	}
+
+	/**
+	 * Previews the actual directory without image commands or the private editor.
+	 *
+	 * @since 0.1.0
+	 * @param int   $id Saved directory identity.
+	 * @param array $options Trusted read-only editor context.
+	 * @return string|\WP_Error Actual authorized read-only directory.
+	 */
+	public function pcov_preview_directory( int $id, array $options ): string|\WP_Error {
+		return $this->pcov_directory_placement( $id, $options, false, true );
+	}
+
+	/**
+	 * Previews a public profile through its current directory authority.
+	 *
+	 * @since 0.1.0
+	 * @param int   $id Saved directory identity.
+	 * @param array $options Trusted read-only editor context.
+	 * @return string|\WP_Error Actual authorized read-only profile.
+	 */
+	public function pcov_preview_profile( int $id, array $options ): string|\WP_Error {
+		return $this->pcov_directory_placement( $id, $options, true, true );
+	}
+
+	/**
+	 * Preserves native query selectors as untrusted input to the actual directory parser.
+	 *
+	 * @since 0.1.0
+	 * @param int   $id Saved directory identity.
+	 * @param array $options Trusted native embedding context.
+	 * @param bool  $profile_only Whether the finite profile placement is selected.
+	 * @param bool  $preview_only Whether rendering must remain read-only.
+	 * @return string|\WP_Error Current domain markup or truthful refusal.
+	 */
+	private function pcov_directory_placement( int $id, array $options, bool $profile_only, bool $preview_only ): string|\WP_Error {
+		if ( null === $this->pcov_directory_module ) {
+			return $this->pcov_unavailable();
+		}
+		$url = get_permalink( $options['embedding_post_id'] );
+		if ( ! is_string( $url ) || ! Pcov_Context::pcov_local_url( $url ) ) {
+			return $this->pcov_unavailable();
+		}
+		$query  = $preview_only ? array() : filter_input_array( INPUT_GET, FILTER_UNSAFE_RAW );
+		$query  = is_array( $query ) ? $query : array();
+		$member = get_query_var( 'pcov_member' );
+		if ( ! $preview_only && is_string( $member ) && '' !== $member ) {
+			$query['pcov_member'] = $member;
+		}
+		return $this->pcov_directory_module->pcov_render( $id, $query, $url, $profile_only, $preview_only );
+	}
+
+	/**
+	 * Extracts positive selectors from actual saved native content without executing it.
+	 *
+	 * @since 0.1.0
+	 * @param string $content Actual native post content.
+	 * @param string $component Fixed form or portal component.
+	 * @return array<int> Unique saved positive selectors.
+	 */
+	public static function pcov_embedded_ids( string $content, string $component ): array {
+		if ( ! in_array( $component, array( 'form', 'portal' ), true ) ) {
+			return array();
+		}
+		$ids       = array();
+		$shortcode = 'pcov_' . $component;
+		if ( preg_match_all( '/' . get_shortcode_regex( array( $shortcode ) ) . '/s', $content, $matches, PREG_SET_ORDER ) ) {
+			foreach ( $matches as $match ) {
+				if ( '[' === $match[1] || ']' === $match[6] ) {
+					continue;
+				}
+				$attributes = shortcode_parse_atts( $match[3] );
+				$id         = is_array( $attributes ) ? ( $attributes['id'] ?? null ) : null;
+				if ( is_string( $id ) && 1 === preg_match( '/^[1-9][0-9]{0,15}$/D', $id ) && (float) $id <= 9007199254740991 ) {
+					$ids[] = (int) $id;
+				}
+			}
+		}
+		$blocks     = parse_blocks( $content );
+		$block_name = 'portalcove/' . $component;
+		while ( $blocks ) {
+			$block = array_pop( $blocks );
+			$id    = $block['attrs']['id'] ?? null;
+			if ( ( $block['blockName'] ?? null ) === $block_name && is_int( $id ) && $id > 0 && $id <= 9007199254740991 ) {
+				$ids[] = $id;
+			}
+			foreach ( $block['innerBlocks'] ?? array() as $inner ) {
+				$blocks[] = $inner;
+			}
+		}
+		return array_values( array_unique( $ids ) );
+	}
+
 	/**
 	 * Refuses a component whose actual domain service has not been connected.
 	 *

@@ -63,6 +63,7 @@ final class Pcov_Operations {
 		'pcov_user_list',
 		'pcov_user_create',
 		'pcov_user_edit',
+		'pcov_user_export',
 		'pcov_guest_open',
 		'pcov_guest_resolve',
 		'pcov_guest_verify',

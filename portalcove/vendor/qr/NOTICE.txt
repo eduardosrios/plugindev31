@@ -1,0 +1,20 @@
+Local QR dependency notices
+
+PortalCove bundles chillerlan/php-qrcode 6.0.1 and
+chillerlan/php-settings-container 3.3.0 for local QR form output. Original
+copyright, MIT, Apache-2.0 and NOTICE files remain in their package directories.
+
+Only PHP qualified namespace/name tokens are relocated under
+PortalCove\Vendor\Qr to isolate these versions from other plugins. The
+encoder/decoder algorithms and all other tokens remain unchanged. No source
+is fetched at runtime. No scanning/check-in interface is exposed.
+
+Upstream sources:
+https://github.com/chillerlan/php-qrcode/tree/6.0.1
+https://github.com/chillerlan/php-settings-container/tree/3.3.0
+
+Parts of php-qrcode are ported from the ZXing project under Apache License,
+Version 2.0. See php-qrcode/NOTICE and php-qrcode/LICENSE-ASL-2.0.
+
+The word "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
+https://www.qrcode.com/en/faq.html#patentH2Title

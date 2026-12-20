@@ -19,14 +19,13 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Pcov_Schema {
 	/**
-	 * Installs the finite durable operation journal.
+	 * Returns exact implemented storage definitions for installation and scoped repair.
 	 *
 	 * @since 0.1.0
-	 * @return bool|\WP_Error True when the required columns exist, or an error.
+	 * @param \wpdb $wpdb Current-site connection.
+	 * @return array<string,string> Exact owned table names and CREATE statements.
 	 */
-	public static function pcov_install(): bool|\WP_Error {
-		global $wpdb;
-		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+	public static function pcov_definitions( \wpdb $wpdb ): array {
 		$pcov_table   = $wpdb->prefix . 'pcov_operations';
 		$pcov_collate = $wpdb->get_charset_collate();
 		$pcov_sql     = "CREATE TABLE {$pcov_table} (
@@ -51,25 +50,68 @@ final class Pcov_Schema {
 			KEY actor_created (actor_key,created_at),
 			KEY state_claim (state,claim_until)
 		) ENGINE=InnoDB {$pcov_collate};";
-		dbDelta( $pcov_sql );
-		// Reinspect through WordPress's schema API without executing a second migration.
-		$pcov_pending = dbDelta( $pcov_sql, false );
-		if ( count( $pcov_pending ) > 0 || '' !== $wpdb->last_error ) {
-			return new \WP_Error( 'pcov_schema_unavailable', __( 'PortalCove could not prepare its operation storage.', 'portalcove' ), array( 'status' => 503 ) );
-		}
-		$asset_schema = Pcov_AssetSchema::pcov_install();
-		if ( is_wp_error( $asset_schema ) ) {
-			return $asset_schema; }
-		$index_table = $wpdb->prefix . 'pcov_content_forms';
-		$index_sql   = "CREATE TABLE {$index_table} (
+		$index_table  = $wpdb->prefix . 'pcov_content_forms';
+		$index_sql    = "CREATE TABLE {$index_table} (
 			post_id bigint(20) unsigned NOT NULL,
 			form_id bigint(20) unsigned NOT NULL,
 			PRIMARY KEY  (post_id),
 			KEY form_id (form_id)
 		) ENGINE=InnoDB {$pcov_collate};";
-		dbDelta( $index_sql );
-		if ( '' !== $wpdb->last_error || array() !== dbDelta( $index_sql, false ) ) {
-			return new \WP_Error( 'pcov_schema_unavailable', __( 'PortalCove could not prepare its content form index.', 'portalcove' ), array( 'status' => 503 ) );
+		return array(
+			$pcov_table  => $pcov_sql,
+			$index_table => $index_sql,
+		) + Pcov_AssetSchema::pcov_definitions( $wpdb ) + Pcov_NotificationSchema::pcov_definitions( $wpdb );
+	}
+
+	/**
+	 * Reconciles only explicit known table suffixes without deleting records.
+	 *
+	 * @since 0.1.0
+	 * @param \wpdb $database Same verified connection used for inspection.
+	 * @param array $suffixes Exact selected owned table suffixes.
+	 * @return true|\WP_Error Verified schema or safe refusal.
+	 */
+	public static function pcov_repair( \wpdb $database, array $suffixes ): true|\WP_Error {
+		$definitions = self::pcov_definitions( $database );
+		if ( ! array_is_list( $suffixes ) || array() === $suffixes ) {
+			return self::pcov_error();
+		}
+		$selected = array();
+		foreach ( $suffixes as $suffix ) {
+			if ( ! is_string( $suffix ) || ! isset( $definitions[ $database->prefix . $suffix ] ) || isset( $selected[ $suffix ] ) ) {
+				return self::pcov_error();
+			}
+			$selected[ $suffix ] = $definitions[ $database->prefix . $suffix ];
+		}
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+		foreach ( $selected as $suffix => $sql ) {
+			dbDelta( $sql );
+			if ( '' !== $database->last_error || array() !== dbDelta( $sql, false ) ) {
+				return self::pcov_error();
+			}
+			$engine = $database->get_var( $database->prepare( 'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s', $database->prefix . $suffix ) );
+			if ( '' !== $database->last_error || 'INNODB' !== strtoupper( (string) $engine ) ) {
+				return self::pcov_error();
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Installs implemented owned tables while preserving all existing data.
+	 *
+	 * @since 0.1.0
+	 * @return bool|\WP_Error True after the complete finite schema is verified.
+	 */
+	public static function pcov_install(): bool|\WP_Error {
+		global $wpdb;
+		$suffixes = array();
+		foreach ( array_keys( self::pcov_definitions( $wpdb ) ) as $table ) {
+			$suffixes[] = substr( $table, strlen( $wpdb->prefix ) );
+		}
+		$result = self::pcov_repair( $wpdb, $suffixes );
+		if ( is_wp_error( $result ) ) {
+			return $result;
 		}
 		add_option(
 			'pcov_content_index_state',
@@ -81,13 +123,17 @@ final class Pcov_Schema {
 			'',
 			false
 		);
-		foreach ( Pcov_NotificationSchema::pcov_definitions( $wpdb ) as $notification_sql ) {
-			dbDelta( $notification_sql );
-			if ( '' !== $wpdb->last_error || array() !== dbDelta( $notification_sql, false ) ) {
-				return new \WP_Error( 'pcov_schema_unavailable', __( 'PortalCove could not prepare its notification storage.', 'portalcove' ), array( 'status' => 503 ) );
-			}
-		}
 		update_option( 'pcov_schema_version', 3, false );
 		return true;
+	}
+
+	/**
+	 * Returns a safe storage failure without exposing database details.
+	 *
+	 * @since 0.1.0
+	 * @return \WP_Error Scoped storage failure.
+	 */
+	private static function pcov_error(): \WP_Error {
+		return new \WP_Error( 'pcov_schema_unavailable', __( 'PortalCove could not prepare its selected storage.', 'portalcove' ), array( 'status' => 503 ) );
 	}
 }

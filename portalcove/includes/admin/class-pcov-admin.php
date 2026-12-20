@@ -54,7 +54,7 @@ final class Pcov_Admin {
 	 * @throws \InvalidArgumentException When a renderer key or callable is invalid.
 	 */
 	public function __construct( Pcov_AdminSettings $settings, array $views = array() ) {
-		$allowed = array( 'overview', 'dashboards', 'forms', 'access', 'billing', 'notifications', 'email-transport', 'delivery', 'tools', 'export-import' );
+		$allowed = array( 'overview', 'dashboards', 'forms', 'directories', 'settings', 'access', 'billing', 'notifications', 'email-transport', 'delivery', 'tools', 'export-import' );
 		foreach ( $views as $key => $view ) {
 			if ( ! in_array( $key, $allowed, true ) || ! is_callable( $view ) ) {
 				throw new \InvalidArgumentException( 'Invalid PortalCove admin renderer.' ); }
@@ -104,7 +104,7 @@ final class Pcov_Admin {
 				$item['label'],
 				'pcov_manage',
 				'pcov-' . $key,
-				function () use ( $key ): void {
+				'overview' === $key ? '' : function () use ( $key ): void {
 					$this->pcov_render( $key );
 				}
 			);
@@ -215,7 +215,11 @@ final class Pcov_Admin {
 		}
 		$pcov_render = function () use ( $key, $pcov_view ): void {
 			if ( 'settings' === $key || 'advanced' === $key ) {
-				require PCOV_PATH . 'admin/' . ( 'settings' === $key ? 'settings.php' : 'advanced.php' ); } elseif ( 'instructions' === $key ) {
+				require PCOV_PATH . 'admin/' . ( 'settings' === $key ? 'settings.php' : 'advanced.php' );
+				if ( 'settings' === $key && isset( $this->pcov_views['settings'] ) ) {
+					( $this->pcov_views['settings'] )( $pcov_view );
+				}
+			} elseif ( 'instructions' === $key ) {
 							$this->pcov_instructions( $pcov_view ); } elseif ( isset( $this->pcov_views[ $key ] ) ) {
 							( $this->pcov_views[ $key ] )( $pcov_view ); } else {
 								echo '<div class="pcov-admin__notice pcov-admin__notice--error" role="alert"><p>' . esc_html__( 'This screen is unavailable. Contact your site administrator to finish configuring it.', 'portalcove' ) . '</p></div>'; }

@@ -656,6 +656,7 @@ final class Pcov_Collected_Fields {
 			'aria-label' => true,
 			'data-*'     => true,
 		);
+		$allowed['span']   = array_replace( $allowed['span'] ?? array(), array_fill_keys( array( 'data-pcov-qr', 'data-pcov-qr-png', 'data-pcov-qr-size', 'data-pcov-qr-alt', 'data-pcov-qr-editable', 'data-pcov-qr-changed', 'data-pcov-qr-failed', 'data-pcov-qr-status', 'role' ), true ) );
 		return $allowed;
 	}
 

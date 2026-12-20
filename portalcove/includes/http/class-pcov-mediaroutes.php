@@ -70,6 +70,24 @@ final class Pcov_MediaRoutes {
 	private ?array $pcov_stream = null;
 
 	/**
+	 * Current cookie-bound guest context, supplied only by root composition.
+	 *
+	 * @since 0.1.0
+	 * @var \Closure|null
+	 */
+	private ?\Closure $pcov_guest_context = null;
+
+	/**
+	 * Attaches the one finite current guest context reader.
+	 *
+	 * @since 0.1.0
+	 * @param callable $reader Current form ID and optional sealed media context to fresh authority.
+	 */
+	public function pcov_set_guest_context( callable $reader ): void {
+		$this->pcov_guest_context = \Closure::fromCallable( $reader );
+	}
+
+	/**
 	 * Receives the same request-scoped authority and concrete media services.
 	 *
 	 * @since 0.1.0
@@ -126,7 +144,8 @@ final class Pcov_MediaRoutes {
 	 * @return bool|\WP_Error True or a safe authentication refusal.
 	 */
 	public function pcov_authenticated( \WP_REST_Request $request ): bool|\WP_Error {
-		if ( ! is_user_logged_in() || get_current_user_id() < 1 || wp_validate_auth_cookie( '', 'logged_in' ) !== get_current_user_id() ) {
+		$guest = 0 === get_current_user_id() && null !== $this->pcov_guest_context;
+		if ( ! $guest && ( ! is_user_logged_in() || get_current_user_id() < 1 || wp_validate_auth_cookie( '', 'logged_in' ) !== get_current_user_id() ) ) {
 			return self::pcov_error( 'pcov_auth_required', 401 );
 		}
 		if ( ! wp_verify_nonce( $request->get_header( 'X-WP-Nonce' ), 'wp_rest' ) ) {
@@ -143,14 +162,34 @@ final class Pcov_MediaRoutes {
 	 * @param array $form Trusted saved form identity; the current revision is reloaded.
 	 * @param array $target Actual native target and current revision.
 	 * @param array $field Saved field identity; client field configuration is never accepted.
+	 * @param array $native_context Actual native nonce context, empty for frontend rendering.
 	 * @return array|\WP_Error Picker endpoints, REST nonce and sealed context, or refusal.
 	 */
-	public function pcov_config( array $actor, array $form, array $target, array $field ): array|\WP_Error {
-		$current_actor = $this->pcov_actors->pcov_current_user();
-		if ( is_wp_error( $current_actor ) ) {
-			return $current_actor;
+	public function pcov_config( array $actor, array $form, array $target, array $field, array $native_context = array() ): array|\WP_Error {
+		$guest         = 'guest' === ( $actor['kind'] ?? null );
+		$guest_context = null;
+		if ( $guest ) {
+			if ( array() !== $native_context || null === $this->pcov_guest_context || ! self::pcov_positive( $form['form_id'] ?? null ) ) {
+				return self::pcov_error( 'pcov_media_context', 403 );
+			}
+			$guest_context = ( $this->pcov_guest_context )( $form['form_id'], null );
+			if ( is_wp_error( $guest_context ) ) {
+				return $guest_context;
+			}
+			$current_actor = $guest_context['actor'] ?? null;
+			if ( 0 !== get_current_user_id() || ! is_array( $current_actor ) || $actor !== $current_actor || ( $guest_context['form'] ?? null ) !== $form || ( $guest_context['target'] ?? null ) !== $target || ! is_string( $guest_context['context_key'] ?? null ) ) {
+				return self::pcov_error( 'pcov_media_context', 403 );
+			}
+		} else {
+			$current_actor = $this->pcov_actors->pcov_current_user();
+			if ( is_wp_error( $current_actor ) ) {
+				return $current_actor;
+			}
+			if ( ! is_user_logged_in() || wp_validate_auth_cookie( '', 'logged_in' ) !== get_current_user_id() || $actor !== $current_actor ) {
+				return self::pcov_error( 'pcov_media_context', 403 );
+			}
 		}
-		if ( ! is_user_logged_in() || wp_validate_auth_cookie( '', 'logged_in' ) !== get_current_user_id() || $actor !== $current_actor || ! self::pcov_positive( $form['form_id'] ?? null ) || ! self::pcov_positive( $form['revision'] ?? null ) || ! is_string( $field['id'] ?? null ) ) {
+		if ( ! self::pcov_positive( $form['form_id'] ?? null ) || ! self::pcov_positive( $form['revision'] ?? null ) || ! is_string( $field['id'] ?? null ) ) {
 			return self::pcov_error( 'pcov_media_context', 403 );
 		}
 		$envelope = array(
@@ -159,7 +198,14 @@ final class Pcov_MediaRoutes {
 			'field_id'      => $field['id'],
 			'target'        => $target,
 		);
-		$loaded   = $this->pcov_load( $current_actor, $envelope );
+		if ( array() !== $native_context ) {
+			$envelope['native_profile']       = $native_context['native_profile'] ?? null;
+			$envelope['native_profile_nonce'] = $native_context['native_profile_nonce'] ?? null;
+		}
+		if ( $guest ) {
+			$envelope['guest_context'] = $guest_context['context_key'];
+		}
+		$loaded = $this->pcov_load( $current_actor, $envelope );
 		if ( is_wp_error( $loaded ) ) {
 			return $loaded;
 		}
@@ -214,16 +260,22 @@ final class Pcov_MediaRoutes {
 		if ( is_wp_error( $loaded ) ) {
 			return $loaded;
 		}
+		if ( 'library' === $action && 'guest' === ( $loaded['actor']['kind'] ?? null ) ) {
+			return self::pcov_error( 'pcov_media_field', 403 );
+		}
 		$actor   = $loaded['actor'];
 		$form    = $loaded['form'];
 		$target  = $loaded['target'];
 		$field   = $loaded['field'];
-		$context = array(
-			'form'              => $form,
-			'target'            => $target,
-			'field_ids'         => array( $field['id'] ),
-			'mode'              => 'draft',
-			'expected_revision' => $target['revision'],
+		$context = array_merge(
+			$loaded['native_context'],
+			array(
+				'form'              => $form,
+				'target'            => $target,
+				'field_ids'         => array( $field['id'] ),
+				'mode'              => 'draft',
+				'expected_revision' => $target['revision'],
+			)
 		);
 		if ( ( 'capture' === $action && 'signature' !== $field['type'] ) || ( 'begin' === $action && 'signature' === $field['type'] ) || ( 'insert' === $action && ! in_array( $field['type'], array( 'rich_text', 'teeny' ), true ) ) ) {
 			return self::pcov_error( 'pcov_media_field', 403 );
@@ -259,7 +311,7 @@ final class Pcov_MediaRoutes {
 			if ( ! self::pcov_query( $query ) ) {
 				return self::pcov_error( 'pcov_media_request', 400 );
 			}
-			$result = 'library' === $action ? $this->pcov_assets->pcov_list_library( $actor, $form, $target, $field['id'], $query ) : $this->pcov_assets->pcov_list( $actor, $form, $target, $field['id'], $query, $context );
+			$result = 'library' === $action ? $this->pcov_assets->pcov_list_library( $actor, $form, $target, $field['id'], $query, $context ) : $this->pcov_assets->pcov_list( $actor, $form, $target, $field['id'], $query, $context );
 		} elseif ( 'begin' === $action ) {
 			$metadata = $body['metadata'] ?? null;
 			if ( ! is_array( $metadata ) || ! self::pcov_keys( $metadata, array( 'field_id', 'filename', 'expected_bytes', 'mime' ) ) || $metadata['field_id'] !== $field['id'] || ! is_string( $metadata['filename'] ) || strlen( $metadata['filename'] ) > 255 || ! self::pcov_positive( $metadata['expected_bytes'] ) || $metadata['expected_bytes'] > 67108864 || ! is_string( $metadata['mime'] ) || strlen( $metadata['mime'] ) > 127 ) {
@@ -325,7 +377,7 @@ final class Pcov_MediaRoutes {
 				if ( true === ( $field['read_only'] ?? false ) || ! is_string( $body['kind'] ?? null ) || ! is_string( $body['alt'] ?? null ) || ! is_array( $body['presentation'] ?? null ) ) {
 					return self::pcov_error( 'pcov_media_request', 400 );
 				}
-				$html   = $this->pcov_rich->pcov_insert( $actor, $form, $target, $field['id'], $body['asset'], $body['kind'], $body['alt'], $body['presentation'] );
+				$html   = $this->pcov_rich->pcov_insert( $actor, $form, $target, $field['id'], $body['asset'], $body['kind'], $body['alt'], $body['presentation'], $context );
 				$result = is_wp_error( $html ) ? $html : array( 'html' => $html );
 			}
 		}
@@ -397,11 +449,14 @@ final class Pcov_MediaRoutes {
 			return $response;
 		}
 		$reference = $descriptor['asset'];
-		$context   = array(
-			'form'      => $loaded['form'],
-			'target'    => $loaded['target'],
-			'field_ids' => array( $loaded['field']['id'] ),
-			'inline'    => true,
+		$context   = array_merge(
+			$loaded['native_context'],
+			array(
+				'form'      => $loaded['form'],
+				'target'    => $loaded['target'],
+				'field_ids' => array( $loaded['field']['id'] ),
+				'inline'    => true,
+			)
 		);
 		$stream    = $this->pcov_assets->pcov_open_stream( $loaded['actor'], $reference, $context );
 		if ( is_wp_error( $stream ) ) {
@@ -496,7 +551,7 @@ final class Pcov_MediaRoutes {
 			return self::pcov_error( 'pcov_media_context', 403 );
 		}
 		$envelope = Pcov_RequestJson::pcov_decode( $decoded );
-		if ( is_wp_error( $envelope ) || ! self::pcov_keys( $envelope, array( 'form_id', 'form_revision', 'field_id', 'target' ) ) ) {
+		if ( is_wp_error( $envelope ) || ! self::pcov_keys( $envelope, isset( $envelope['guest_context'] ) ? array( 'form_id', 'form_revision', 'field_id', 'target', 'guest_context' ) : array( 'form_id', 'form_revision', 'field_id', 'target' ), isset( $envelope['guest_context'] ) ? array() : array( 'native_profile', 'native_profile_nonce' ) ) ) {
 			return self::pcov_error( 'pcov_media_context', 403 );
 		}
 		foreach ( array( 'form_id', 'form_revision', 'field_id' ) as $key ) {
@@ -506,6 +561,19 @@ final class Pcov_MediaRoutes {
 		}
 		if ( $target_required && ( ! is_array( $body['target'] ?? null ) || ! self::pcov_keys( $body['target'], array( 'kind', 'type', 'id', 'revision' ) ) || ! self::pcov_same_target( $body['target'], $envelope['target'] ) ) ) {
 			return self::pcov_error( 'pcov_media_context', 403 );
+		}
+		if ( isset( $envelope['guest_context'] ) ) {
+			if ( 0 !== get_current_user_id() || null === $this->pcov_guest_context || ! self::pcov_positive( $envelope['form_id'] ?? null ) || ! is_string( $envelope['guest_context'] ) ) {
+				return self::pcov_error( 'pcov_media_context', 403 );
+			}
+			$current = ( $this->pcov_guest_context )( $envelope['form_id'], $envelope['guest_context'] );
+			if ( is_wp_error( $current ) ) {
+				return $current;
+			}
+			if ( ! is_array( $current['actor'] ?? null ) || ( $current['target'] ?? null ) !== $envelope['target'] || ( $current['form']['revision'] ?? null ) !== $envelope['form_revision'] ) {
+				return self::pcov_error( 'pcov_media_context', 403 );
+			}
+			return $this->pcov_load( $current['actor'], $envelope );
 		}
 		$actor = $this->pcov_actors->pcov_current_user();
 		return is_wp_error( $actor ) ? $actor : $this->pcov_load( $actor, $envelope );
@@ -531,7 +599,7 @@ final class Pcov_MediaRoutes {
 		if ( 'enabled' !== ( $form['status'] ?? null ) || ! in_array( $target['kind'], array( 'post', 'user', 'term' ), true ) || ( $form['target']['kind'] ?? null ) !== $target['kind'] || ( $form['target']['type'] ?? null ) !== $target['type'] || ( null === $target['id'] && null !== $target['revision'] ) || ( null !== $target['id'] && ( ! self::pcov_positive( $target['id'] ) || ! self::pcov_positive( $target['revision'] ) ) ) ) {
 			return self::pcov_error( 'pcov_media_context', 403 );
 		}
-		if ( ( 'post' === $target['kind'] && ( ! is_string( $target['type'] ) || ! post_type_exists( $target['type'] ) ) ) || ( 'term' === $target['kind'] && ( ! is_string( $target['type'] ) || ! taxonomy_exists( $target['type'] ) ) ) || ( 'user' === $target['kind'] && null !== $target['type'] ) ) {
+		if ( ( 'post' === $target['kind'] && ( ! is_string( $target['type'] ) || ! post_type_exists( $target['type'] ) ) ) || ( 'term' === $target['kind'] && ( ! is_string( $target['type'] ) || ! taxonomy_exists( $target['type'] ) ) ) || ( 'user' === $target['kind'] && 'user' !== $target['type'] ) ) {
 			return self::pcov_error( 'pcov_media_target', 403 );
 		}
 		if ( null !== $target['id'] ) {
@@ -547,6 +615,15 @@ final class Pcov_MediaRoutes {
 			if ( $target['revision'] !== $revision ) {
 				return self::pcov_error( 'pcov_media_conflict', 409 );
 			}
+		}
+		$native_context = array();
+		if ( array_key_exists( 'native_profile', $envelope ) || array_key_exists( 'native_profile_nonce', $envelope ) ) {
+			if ( 'user' !== $target['kind'] || ! is_int( $envelope['native_profile'] ?? null ) || $envelope['native_profile'] !== $target['id'] || ! is_string( $envelope['native_profile_nonce'] ?? null ) || get_current_user_id() !== ( $actor['user_id'] ?? null ) || ! user_can( $actor['user_id'], 'edit_user', $target['id'] ) || ! wp_verify_nonce( $envelope['native_profile_nonce'], 'update-user_' . $target['id'] ) ) {
+				return self::pcov_error( 'pcov_media_context', 403 ); }
+			$native_context = array(
+				'native_profile'       => $target['id'],
+				'native_profile_nonce' => $envelope['native_profile_nonce'],
+			);
 		}
 		$fields = $form['schema']['fields'] ?? array();
 		$field  = null;
@@ -565,17 +642,23 @@ final class Pcov_MediaRoutes {
 		}
 		$operation = $form['workflow']['validation_operation'] ?? match ( $target['kind'] ) {
 			'post' => null === $target['id'] ? 'pcov_content_create' : 'pcov_content_edit', 'user' => null === $target['id'] ? 'pcov_account_register' : ( ( $actor['user_id'] ?? null ) === $target['id'] ? 'pcov_profile_edit' : 'pcov_user_edit' ), 'term' => null === $target['id'] ? 'pcov_term_create' : 'pcov_term_edit' };
-		if ( ! in_array( $operation, array( 'pcov_content_create', 'pcov_content_edit', 'pcov_account_register', 'pcov_profile_edit', 'pcov_user_edit', 'pcov_term_create', 'pcov_term_edit' ), true ) ) {
+		if ( 'guest' === ( $actor['kind'] ?? null ) ) {
+			$operation = 'pcov_guest_save_draft';
+		}
+		if ( ! in_array( $operation, array( 'pcov_guest_save_draft', 'pcov_content_create', 'pcov_content_edit', 'pcov_account_register', 'pcov_profile_edit', 'pcov_user_edit', 'pcov_term_create', 'pcov_term_edit' ), true ) ) {
 			return self::pcov_error( 'pcov_media_field', 403 );
 		}
 		$decision = $this->pcov_policy->pcov_decide(
 			$actor,
 			$operation,
 			$target,
-			array(
-				'form'      => $form,
-				'mode'      => 'draft',
-				'field_ids' => array( $field['id'] ),
+			array_merge(
+				$native_context,
+				array(
+					'form'      => $form,
+					'mode'      => 'draft',
+					'field_ids' => array( $field['id'] ),
+				)
 			)
 		);
 		if ( is_wp_error( $decision ) ) {
@@ -585,10 +668,11 @@ final class Pcov_MediaRoutes {
 			return self::pcov_error( 'pcov_media_field', 403 );
 		}
 		return array(
-			'actor'  => $actor,
-			'form'   => $form,
-			'target' => $target,
-			'field'  => $field,
+			'actor'          => $actor,
+			'form'           => $form,
+			'target'         => $target,
+			'field'          => $field,
+			'native_context' => $native_context,
 		);
 	}
 
@@ -636,7 +720,10 @@ final class Pcov_MediaRoutes {
 		if ( ! self::pcov_reference( $reference ) ) {
 			return self::pcov_error( 'pcov_media_reference', 400 );
 		}
-		$descriptor = $this->pcov_assets->pcov_resolve( $loaded['actor'], $loaded['form'], $loaded['target'], $reference );
+		if ( 'guest' === ( $loaded['actor']['kind'] ?? null ) && 'private_asset' !== $reference['kind'] ) {
+			return self::pcov_error( 'pcov_media_field', 403 );
+		}
+		$descriptor = ( array() === $loaded['native_context'] ? $this->pcov_assets->pcov_resolve( $loaded['actor'], $loaded['form'], $loaded['target'], $reference ) : $this->pcov_assets->pcov_resolve_backend( $loaded['actor'], $loaded['form'], $loaded['target'], $reference, $loaded['native_context'] ) );
 		if ( is_wp_error( $descriptor ) ) {
 			return $descriptor;
 		}

@@ -51,6 +51,11 @@ if ( isset( $pcov_view['create_url'] ) ) :
 	?>
 	<p><a href="<?php echo esc_url( $pcov_view['create_url'] ); ?>"><?php esc_html_e( 'Create account', 'portalcove' ); ?></a></p><?php endif; ?>
 <form method="get" action="<?php echo esc_url( $pcov_view['base_url'] ?? '' ); ?>" data-pcov-user-filter data-endpoint="<?php echo esc_url( $pcov_view['endpoint'] ?? '' ); ?>" data-nonce="<?php echo esc_attr( $pcov_view['nonce'] ?? '' ); ?>">
+<?php foreach ( array( 'pcov_panel', 'page_id' ) as $pcov_route_key ) : ?>
+	<?php if ( isset( $pcov_view['route_query'][ $pcov_route_key ] ) && is_string( $pcov_view['route_query'][ $pcov_route_key ] ) ) : ?>
+<input type="hidden" name="<?php echo esc_attr( $pcov_route_key ); ?>" value="<?php echo esc_attr( $pcov_view['route_query'][ $pcov_route_key ] ); ?>">
+	<?php endif; ?>
+<?php endforeach; ?>
 <label for="<?php echo esc_attr( $pcov_id . '-search' ); ?>"><?php esc_html_e( 'Search permitted accounts', 'portalcove' ); ?></label>
 <input id="<?php echo esc_attr( $pcov_id . '-search' ); ?>" name="pcov_user_search" type="search" maxlength="100" value="<?php echo esc_attr( $pcov_query['search'] ?? '' ); ?>">
 <input type="hidden" name="pcov_user_per_page" value="<?php echo esc_attr( (string) $pcov_page['per_page'] ); ?>">

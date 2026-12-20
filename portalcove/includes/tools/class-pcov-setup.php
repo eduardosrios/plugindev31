@@ -250,7 +250,7 @@ final class Pcov_Setup {
 					'revision' => null,
 				),
 				array(
-					'selection'         => $input,
+					'selection'         => self::pcov_journal_selection( $input ),
 					'expected_revision' => $expected_revision,
 					'report_key'        => $report_key,
 				)
@@ -361,8 +361,8 @@ final class Pcov_Setup {
 				),
 				'state'        => 'completed',
 				'data'         => array(
-					'page_ids'          => $created,
-					'assigned_page_ids' => $values,
+					'page_ids'          => self::pcov_page_ids( $created ),
+					'assigned_page_ids' => self::pcov_page_ids( $values ),
 					'dashboard_id'      => $dashboard_id,
 					'settings_revision' => $saved['revision'],
 				),
@@ -373,6 +373,51 @@ final class Pcov_Setup {
 		} finally {
 			\WP_Upgrader::release_lock( 'pcov_setup' );
 		}
+	}
+
+	/**
+	 * Encodes static page-role selectors without sensitive-looking map keys.
+	 *
+	 * @since 0.1.0
+	 * @param array $selection Validated exact setup selection.
+	 * @return array Nonsecret deterministic journal intent.
+	 */
+	private static function pcov_journal_selection( array $selection ): array {
+		$pages = array();
+		foreach ( array_keys( self::PCOV_ROLES ) as $role ) {
+			$pages[] = array(
+				'role'   => $role,
+				'choice' => $selection['pages'][ $role ],
+			);
+		}
+		return array(
+			'pages'        => $pages,
+			'dashboard_id' => $selection['dashboard_id'],
+			'layout'       => $selection['layout'],
+			'shell'        => $selection['shell'],
+		);
+	}
+	/**
+	 * Returns actual page references with explicit role values.
+	 *
+	 * @since 0.1.0
+	 * @param array $ids Exact role or General page-setting key to native page identifier.
+	 * @return array<array{role:string,page_id:int}> Finite nonsecret references.
+	 */
+	private static function pcov_page_ids( array $ids ): array {
+		$result = array();
+		foreach ( self::PCOV_ROLES as $role => $key ) {
+			if ( array_key_exists( $role, $ids ) ) {
+				$result[] = array(
+					'role'    => $role,
+					'page_id' => $ids[ $role ],
+				); } elseif ( array_key_exists( $key, $ids ) ) {
+					$result[] = array(
+						'role'    => $role,
+						'page_id' => $ids[ $key ],
+					); }
+		}
+		return $result;
 	}
 
 	/**

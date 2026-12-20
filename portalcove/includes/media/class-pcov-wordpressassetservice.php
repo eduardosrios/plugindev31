@@ -161,7 +161,7 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 				$self      = ( $actor['user_id'] ?? null ) === $target['id'];
 				$operation = $self ? ( $writing ? 'pcov_profile_edit' : 'pcov_profile_read' ) : 'pcov_user_edit';
 			}
-			$context['field_context'] = $this->pcov_field_context( $target, $context['form'] ?? array(), $actor );
+			$context['field_context'] = $this->pcov_field_context( $target, $context['form'] ?? array(), $actor, $context );
 			$decision                 = $this->pcov_policy->pcov_decide( $actor, $operation, $target, $context );
 			return is_wp_error( $decision ) ? $decision : array( 'authorized' => true );
 		}
@@ -226,7 +226,7 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 			return $loaded; }
 		$context['form']          = $loaded['form'];
 		$context['field_ids']     = array( $descriptor['field_id'] );
-		$context['field_context'] = $this->pcov_field_context( $descriptor['intended_target'], $loaded['form'], $actor );
+		$context['field_context'] = $this->pcov_field_context( $descriptor['intended_target'], $loaded['form'], $actor, $context );
 		$decision                 = $this->pcov_policy->pcov_decide(
 			$actor,
 			$operation,
@@ -250,9 +250,12 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 	 * @param array $target Actual intended or bound target.
 	 * @param array $form Saved workflow.
 	 * @param array $actor Current actor for self or delegated user field context.
+	 * @param array $context Trusted native context or empty frontend context.
 	 * @return string Existing finite visibility context.
 	 */
-	private function pcov_field_context( array $target, array $form, array $actor = array() ): string {
+	private function pcov_field_context( array $target, array $form, array $actor = array(), array $context = array() ): string {
+		if ( $this->pcov_native_profile_context( $actor, $target, $context ) ) {
+			return 'backend_profile'; }
 		if ( 'post' === ( $target['kind'] ?? null ) ) {
 			return null === ( $target['id'] ?? null ) ? 'post_create' : 'post_edit'; }
 		if ( 'user' === ( $target['kind'] ?? null ) ) {
@@ -302,7 +305,7 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 			return $this->pcov_error( 'pcov_asset_field', 403 ); }
 		$context['form']          = $form;
 		$context['field_ids']     = array( $field['id'] );
-		$context['field_context'] = $this->pcov_field_context( $target, $form, $actor );
+		$context['field_context'] = $this->pcov_field_context( $target, $form, $actor, $context );
 		$bound                    = $this->pcov_bound_facts( $actor, $target, true, $context );
 		if ( is_wp_error( $bound ) ) {
 			return $bound; }
@@ -532,6 +535,51 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 	 * @return array|\WP_Error Current authorized descriptor.
 	 */
 	public function pcov_resolve( array $actor, array $form, array $target, array $asset ): array|\WP_Error {
+		return $this->pcov_resolve_context( $actor, $form, $target, $asset, array() );
+	}
+	/**
+	 * Resolves a native profile asset after actual native authorization.
+	 *
+	 * @since 0.1.0
+	 * @param array $actor Current native actor.
+	 * @param array $form Current saved form.
+	 * @param array $target Current user target.
+	 * @param array $asset Exact asset reference.
+	 * @param array $context Actual native profile nonce context.
+	 * @return array|\WP_Error Current authorized descriptor.
+	 */
+	public function pcov_resolve_backend( array $actor, array $form, array $target, array $asset, array $context ): array|\WP_Error {
+		if ( ! $this->pcov_native_profile_context( $actor, $target, $context ) ) {
+			return $this->pcov_error( 'pcov_asset_forbidden', 403 ); }
+		return $this->pcov_resolve_context( $actor, $form, $target, $asset, $context );
+	}
+
+	/**
+	 * Checks a native profile context without accepting a browser authority flag.
+	 *
+	 * @since 0.1.0
+	 * @param array $actor Current actor.
+	 * @param array $target Actual user target.
+	 * @param array $context Native nonce context.
+	 * @return bool Whether native authority is current.
+	 */
+	private function pcov_native_profile_context( array $actor, array $target, array $context ): bool {
+		return 'user' === ( $actor['kind'] ?? null ) && get_current_user_id() === ( $actor['user_id'] ?? null ) && 'user' === ( $target['kind'] ?? null ) && 'user' === ( $target['type'] ?? null ) && is_int( $target['id'] ?? null ) && $target['id'] > 0 && ( $context['native_profile'] ?? null ) === $target['id'] && is_string( $context['native_profile_nonce'] ?? null ) && user_can( $actor['user_id'], 'edit_user', $target['id'] ) && false !== wp_verify_nonce( $context['native_profile_nonce'], 'update-user_' . $target['id'] );
+	}
+
+	/**
+	 * Resolves a reference using a current finite field context.
+	 *
+	 * @since 0.1.0
+	 * @param array $actor Current actor.
+	 * @param array $form Current saved form.
+	 * @param array $target Exact target.
+	 * @param array $asset Exact reference.
+	 * @param array $context Trusted context.
+	 * @return array|\WP_Error Current descriptor.
+	 */
+	private function pcov_resolve_context( array $actor, array $form, array $target, array $asset, array $context ): array|\WP_Error {
+
 		if ( ! $this->pcov_reference( $asset ) ) {
 			return $this->pcov_error( 'pcov_asset_reference', 400 ); }
 
@@ -544,13 +592,13 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 				return $this->pcov_error( 'pcov_asset_form', 403 );
 			}
 			$form       = $current_form;
-			$permission = $this->pcov_bound_facts( $actor, $target, false, array( 'form' => $form ) );
+			$permission = $this->pcov_bound_facts( $actor, $target, false, array_merge( $context, array( 'form' => $form ) ) );
 			if ( is_wp_error( $permission ) ) {
 				return $permission;
 			}
 		}
 		if ( 'attachment' === $asset['kind'] ) {
-			return $this->pcov_attachment( $actor, $form, $target, $asset ); }
+			return $this->pcov_attachment( $actor, $form, $target, $asset, $context ); }
 		$descriptor = $this->pcov_private( $asset, false );
 		if ( is_wp_error( $descriptor ) ) {
 			return $descriptor; }
@@ -560,11 +608,11 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 		$intended = $descriptor['intended_target'];
 		if ( ( $target['kind'] ?? null ) !== $intended['kind'] || ( null !== $intended['type'] && ( $target['type'] ?? null ) !== $intended['type'] ) || ( null !== $intended['id'] && (string) ( $target['id'] ?? '' ) !== (string) $intended['id'] ) || ( null !== $asset['revision'] && $asset['revision'] !== $descriptor['asset']['revision'] && ( null === $bound || (string) ( $target['id'] ?? '' ) !== (string) $bound['id'] || $asset['revision'] > $descriptor['asset']['revision'] ) ) ) {
 			return $this->pcov_error( 'pcov_asset_conflict', 409 ); }
-		$decision = $this->pcov_decide( $actor, 'pcov_asset_resolve', $descriptor, array() );
+		$decision = $this->pcov_decide( $actor, 'pcov_asset_resolve', $descriptor, $context );
 		if ( is_wp_error( $decision ) ) {
 			return $decision; }
 		if ( null !== $bound ) {
-			$permission = $this->pcov_bound_facts( $actor, $bound, false, array( 'form' => $form ) );
+			$permission = $this->pcov_bound_facts( $actor, $bound, false, array_merge( $context, array( 'form' => $form ) ) );
 			if ( is_wp_error( $permission ) && ( $actor['key'] ?? null ) !== $descriptor['owner_key'] ) {
 				return $permission; }
 		}
@@ -623,9 +671,10 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 	 * @param array $form Current saved form.
 	 * @param array $target Current form destination.
 	 * @param array $asset Native attachment reference.
+	 * @param array $context Trusted native context or empty frontend context.
 	 * @return array|\WP_Error Authorized native descriptor without a private URL.
 	 */
-	private function pcov_attachment( array $actor, array $form, array $target, array $asset ): array|\WP_Error {
+	private function pcov_attachment( array $actor, array $form, array $target, array $asset, array $context = array() ): array|\WP_Error {
 		$attachment = get_post( $asset['id'] );
 		if ( ! $attachment instanceof \WP_Post || 'attachment' !== $attachment->post_type ) {
 			return $this->pcov_error( 'pcov_asset_missing', 404 ); }
@@ -642,8 +691,10 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 				'revision' => $asset['revision'],
 			),
 			array(
-				'form'          => $current,
-				'field_context' => $this->pcov_field_context( $target, $current, $actor ),
+				'form'                 => $current,
+				'field_context'        => $this->pcov_field_context( $target, $current, $actor, $context ),
+				'native_profile'       => $context['native_profile'] ?? null,
+				'native_profile_nonce' => $context['native_profile_nonce'] ?? null,
 			)
 		);
 		if ( is_wp_error( $decision ) ) {
@@ -822,10 +873,10 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 			if ( isset( $seen[ $key ] ) ) {
 				return $this->pcov_error( 'pcov_asset_duplicate', 400 );
 			} $seen[ $key ] = true;
-			$descriptor     = $this->pcov_resolve( $actor, $form, $target, $reference );
+			$descriptor     = $this->pcov_resolve_context( $actor, $form, $target, $reference, $context );
 			if ( is_wp_error( $descriptor ) ) {
 				return $descriptor; }
-			if ( ! $this->pcov_selected_reference( $reference, $context['field_values'] ?? array(), $form, $actor, $target ) ) {
+			if ( ! $this->pcov_selected_reference( $reference, $context['field_values'] ?? array(), $form, $actor, $target, $context ) ) {
 				return $this->pcov_error( 'pcov_asset_field', 403 ); }
 
 			if ( 'user' === $target['kind'] ) {
@@ -931,9 +982,10 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 	 * @param array $form Current saved form.
 	 * @param array $actor Current actor.
 	 * @param array $target Actual destination.
+	 * @param array $context Actual native nonce context or empty frontend context.
 	 * @return bool Whether the current field value authorizes binding this reference.
 	 */
-	private function pcov_selected_reference( array $reference, array $values, array $form, array $actor, array $target ): bool {
+	private function pcov_selected_reference( array $reference, array $values, array $form, array $actor, array $target, array $context = array() ): bool {
 		foreach ( $values as $field_id => $value ) {
 			if ( ! is_string( $field_id ) ) {
 				return false;
@@ -944,7 +996,7 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 				if ( ! is_string( $value ) ) {
 					continue;
 				} $rich    = new Pcov_RichMedia( $this, $this->pcov_forms, $this->pcov_policy );
-				$validated = $rich->pcov_validate( $actor, $form, $target, $field_id, $value );
+				$validated = $rich->pcov_validate( $actor, $form, $target, $field_id, $value, $context );
 				if ( is_wp_error( $validated ) ) {
 					continue;
 				} foreach ( $validated['assets'] as $candidate ) {
@@ -988,7 +1040,7 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 				continue;
 			}
 			$field = $loaded['field'];
-			if ( ! in_array( $field['type'], array( 'media', 'file', 'image', 'audio', 'video', 'avatar', 'profile_photo', 'cover_photo', 'signature' ), true ) ||
+			if ( ! in_array( $field['type'], array( 'media', 'file', 'image', 'audio', 'video', 'avatar', 'profile_photo', 'cover_photo', 'signature', 'rich_text', 'teeny' ), true ) ||
 				'user_meta' !== ( $field['binding']['kind'] ?? null ) ||
 				true === ( $field['read_only'] ?? false ) || true === ( $field['hidden'] ?? false ) ||
 				( 'public' === $visibility && true !== ( $field['output']['public'] ?? false ) ) ||
@@ -997,6 +1049,17 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 				continue;
 			}
 			$items = 'signature' === $field['type'] ? array( $value ) : $value;
+			if ( in_array( $field['type'], array( 'rich_text', 'teeny' ), true ) ) {
+				if ( true !== ( $field['options'][ $field['type'] ]['media_controls'] ?? false ) || ! is_string( $value ) ) {
+					continue;
+				}
+				$rich      = new Pcov_RichMedia( $this, $this->pcov_forms, $this->pcov_policy );
+				$validated = $rich->pcov_validate( $actor, $loaded['form'], $target, $field_id, $value, $context );
+				if ( is_wp_error( $validated ) ) {
+					return $validated;
+				}
+				$items = array_map( static fn( $asset ) => array( 'asset_ref' => $asset ), $validated['assets'] );
+			}
 			if ( ! is_array( $items ) || ! array_is_list( $items ) ) {
 				continue;
 			}
@@ -1029,7 +1092,7 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 			}
 			$context['form']          = $loaded['form'];
 			$context['field_ids']     = array( $field_id );
-			$context['field_context'] = $this->pcov_field_context( $target, $loaded['form'], $actor );
+			$context['field_context'] = $this->pcov_field_context( $target, $loaded['form'], $actor, $context );
 			$operation                = ( $actor['user_id'] ?? null ) === $target['id'] ? 'pcov_profile_edit' : 'pcov_user_edit';
 			$decision                 = $this->pcov_policy->pcov_decide( $actor, $operation, $target, $context );
 			if ( is_wp_error( $decision ) ) {
@@ -1567,8 +1630,12 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 	 * @param array  $rectangle Integer x, y, width and height rectangle.
 	 * @param array  $context Server-issued command context.
 	 * @return array|\WP_Error Newly validated complete image asset.
+	 * @param int    $rotation Optional counterclockwise quarter-turn rotation; defaults to unchanged orientation.
 	 */
-	public function pcov_crop( array $actor, array $form, array $target, string $field_id, array $asset, array $rectangle, array $context ): array|\WP_Error {
+	public function pcov_crop( array $actor, array $form, array $target, string $field_id, array $asset, array $rectangle, array $context, int $rotation = 0 ): array|\WP_Error {
+		if ( ! in_array( $rotation, array( 0, 90, 180, 270 ), true ) ) {
+			return $this->pcov_error( 'pcov_asset_crop', 400 );
+		}
 		$loaded = $this->pcov_form_field( $form, $field_id );
 		if ( is_wp_error( $loaded ) ) {
 			return $loaded;
@@ -1581,7 +1648,7 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 		$descriptor = $this->pcov_resolve( $actor, $loaded['form'], $target, $asset );
 		if ( is_wp_error( $descriptor ) ) {
 			return $descriptor;
-		} if ( ! str_starts_with( $descriptor['mime'], 'image/' ) || ! is_int( $descriptor['width'] ) || ! is_int( $descriptor['height'] ) || $descriptor['width'] > 8192 || $descriptor['height'] > 8192 || $descriptor['width'] * $descriptor['height'] > 16777216 || $rectangle['width'] < 1 || $rectangle['height'] < 1 || $rectangle['x'] + $rectangle['width'] > $descriptor['width'] || $rectangle['y'] + $rectangle['height'] > $descriptor['height'] ) {
+		} if ( ! str_starts_with( $descriptor['mime'], 'image/' ) || ! is_int( $descriptor['width'] ) || ! is_int( $descriptor['height'] ) || $descriptor['width'] > 8192 || $descriptor['height'] > 8192 || $descriptor['width'] * $descriptor['height'] > 16777216 || $rectangle['width'] < 1 || $rectangle['height'] < 1 ) {
 			return $this->pcov_error( 'pcov_asset_crop', 400 ); }
 		$crop_source = null;
 		if ( 'private_asset' === $asset['kind'] ) {
@@ -1624,6 +1691,16 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 				if ( is_wp_error( $rotated ) ) {
 					return $this->pcov_error( 'pcov_asset_crop', 400 ); }
 			}
+			if ( 0 !== $rotation ) {
+				$rotated = $editor->rotate( $rotation );
+				if ( is_wp_error( $rotated ) || false === $rotated ) {
+					return $this->pcov_error( 'pcov_asset_crop', 400 );
+				}
+			}
+			$size = $editor->get_size();
+			if ( ! is_array( $size ) || ! is_int( $size['width'] ?? null ) || ! is_int( $size['height'] ?? null ) || $rectangle['x'] + $rectangle['width'] > $size['width'] || $rectangle['y'] + $rectangle['height'] > $size['height'] ) {
+				return $this->pcov_error( 'pcov_asset_crop', 400 );
+			}
 			$cropped = $editor->crop( $rectangle['x'], $rectangle['y'], $rectangle['width'], $rectangle['height'] );
 			if ( is_wp_error( $cropped ) ) {
 				return $this->pcov_error( 'pcov_asset_crop', 400 ); }
@@ -1636,7 +1713,7 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 				return $this->pcov_error( 'pcov_asset_temporary', 503 );
 			} $output_path = $candidate;
 			$saved         = $editor->save( $output_path, 'image/png' );
-			if ( is_wp_error( $saved ) || ( $saved['path'] ?? null ) !== $output_path || ! is_file( $output_path ) || filesize( $output_path ) > 67108864 ) {
+			if ( is_wp_error( $saved ) || wp_normalize_path( (string) ( $saved['path'] ?? '' ) ) !== wp_normalize_path( $output_path ) || ! is_file( $output_path ) || filesize( $output_path ) > 67108864 ) {
 				return $this->pcov_error( 'pcov_asset_crop', 400 );
 			} require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-base.php';
 			require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-direct.php';
@@ -1675,7 +1752,7 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 			return $loaded;
 		} $context['form']        = $loaded['form'];
 		$context['field_ids']     = array( $field_id );
-		$context['field_context'] = $this->pcov_field_context( $target, $loaded['form'] );
+		$context['field_context'] = $this->pcov_field_context( $target, $loaded['form'], $actor, $context );
 		$bound                    = $this->pcov_bound_facts( $actor, $target, false, $context );
 		if ( is_wp_error( $bound ) ) {
 			return $bound; }
@@ -1731,9 +1808,10 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 	 * @param array  $target Actual form resource.
 	 * @param string $field_id Saved media field.
 	 * @param array  $query Bounded search, MIME and pagination.
+	 * @param array  $context Trusted native context or empty frontend context.
 	 * @return array|\WP_Error Scoped native attachment page.
 	 */
-	public function pcov_list_library( array $actor, array $form, array $target, string $field_id, array $query ): array|\WP_Error {
+	public function pcov_list_library( array $actor, array $form, array $target, string $field_id, array $query, array $context = array() ): array|\WP_Error {
 		$loaded = $this->pcov_form_field( $form, $field_id );
 		if ( is_wp_error( $loaded ) ) {
 			return $loaded;
@@ -1746,16 +1824,19 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 		$mime     = $query['mime'] ?? 'all';
 		if ( ! is_int( $page ) || $page < 1 || $page > 100000 || ! is_int( $per_page ) || $per_page < 1 || $per_page > 100 || ! is_string( $search ) || mb_strlen( $search ) > 100 || ! in_array( $mime, array( 'all', 'image', 'audio', 'video', 'application/pdf' ), true ) ) {
 			return $this->pcov_error( 'pcov_asset_query', 400 ); }
-		$context = array(
-			'form'          => $loaded['form'],
-			'target'        => array(
-				'kind'     => 'post',
-				'id'       => null,
-				'type'     => 'attachment',
-				'revision' => null,
-			),
-			'field_context' => $this->pcov_field_context( $target, $loaded['form'] ),
-			'field_ids'     => array( $field_id ),
+		$context = array_merge(
+			$context,
+			array(
+				'form'          => $loaded['form'],
+				'target'        => array(
+					'kind'     => 'post',
+					'id'       => null,
+					'type'     => 'attachment',
+					'revision' => null,
+				),
+				'field_context' => $this->pcov_field_context( $target, $loaded['form'], $actor, $context ),
+				'field_ids'     => array( $field_id ),
+			)
 		);
 		$scope   = $this->pcov_policy->pcov_scope(
 			$actor,
@@ -1858,7 +1939,7 @@ final class Pcov_WordPressAssetService implements Pcov_AssetService {
 				'id'       => (int) $post->ID,
 				'revision' => null,
 			);
-			$descriptor = $this->pcov_attachment( $actor, $loaded['form'], $target, $reference );
+			$descriptor = $this->pcov_attachment( $actor, $loaded['form'], $target, $reference, $context );
 			if ( is_wp_error( $descriptor ) ) {
 				return $descriptor;
 			} $items[] = $this->pcov_public_descriptor( $descriptor );

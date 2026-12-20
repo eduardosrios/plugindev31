@@ -417,16 +417,24 @@
                     return state.attempt;
                 });
             }
-            request.then(function (payload) { return pcovRequest(config.transport.submit_url, 'POST', payload, config.transport); }).then(function (result) {
+            request.then(function (payload) {
+                if ((config.guest !== true && typeof config.inline_field_id !== 'string') || mode !== 'final' || payload.challenge) { return payload; }
+                var holder = form.querySelector('[data-pcov-challenge]'), challenge;
+                if (!holder) { return payload; }
+                try { challenge = JSON.parse(holder.getAttribute('data-pcov-challenge')); } catch (error) { throw {status: 422, data: {message: config.messages.unavailable}}; }
+                if (!window.pcovChallenge || challenge.action !== (config.guest === true ? 'pcov_guest_submit' : 'pcov_content_edit') || ['recaptcha', 'turnstile'].indexOf(challenge.provider) === -1) { throw {status: 422, data: {message: config.messages.unavailable}}; }
+                return window.pcovChallenge.prepare(form).then(function (token) { payload.challenge = {provider: challenge.provider, token: token}; return payload; }, function () { throw {status: 422, data: {message: config.messages.unavailable}}; });
+            }).then(function (payload) { return pcovRequest(config.transport.submit_url, 'POST', payload, config.transport); }).then(function (result) {
                 state.terminal = true; state.uncertain = false; state.values = {};
                 window.clearTimeout(state.previewTimer);
                 pcovList(form, 'input[type="password"],textarea[data-pcov-secret]').forEach(function (secret) { secret.value = ''; });
                 pcovFeedback(mode === 'draft' ? config.messages.draft : config.messages.saved, false);
+                pcovList(form, '.pcov-form-retention').forEach(function (retention) { retention.hidden = true; });
                 form.dispatchEvent(new window.CustomEvent('pcov:form-complete', { bubbles: true, detail: { formId: config.form_id, instanceId: form.id, mode: state.attempt.mode, resource: result.resource, state: result.state, operationId: result.operation_id } }));
                 state.attempt = null; pcovLock(false); feedback.focus(); pcovAfterSuccess(result, mode);
             }).catch(function (error) {
                 state.uncertain = !!state.attempt && (!error.status || error.status >= 500 || (error.data && error.data.data && error.data.data.retryable === true));
-                if (!state.uncertain) { state.attempt = null; }
+                if (!state.uncertain) { state.attempt = null; form.dispatchEvent(new window.CustomEvent('pcov:challenge-reset', {bubbles: true})); }
                 pcovLock(false);
                 if (state.uncertain) { pcovFeedback(config.messages.network, true); submitButton.textContent = config.messages.retry; submitButton.hidden = false; submitButton.disabled = false; }
                 else { pcovServerErrors(error); }
@@ -456,13 +464,16 @@
                 if (!response || typeof response.html !== 'string') { throw new Error('refresh'); }
                 wrapper = document.createElement('div'); wrapper.innerHTML = response.html;
                 replacement = wrapper.firstElementChild;
-                if (!replacement || !replacement.matches('form[data-pcov-form]') || wrapper.children.length !== 1 || wrapper.querySelector('script')) { throw new Error('refresh'); }
+                if (!replacement || !(replacement.matches('form[data-pcov-form]') || (config.guest === true && mode === 'final' && action === 'reset' && replacement.matches('form[data-pcov-guest-entry]'))) || wrapper.children.length !== 1 || wrapper.querySelector('script')) { throw new Error('refresh'); }
                 form.dispatchEvent(new window.CustomEvent('pcov:destroy', { bubbles: false }));
                 pcovList(form, '[data-pcov-media]').forEach(function (picker) { picker.dispatchEvent(new window.CustomEvent('pcov:destroy')); });
                 pcovList(form, 'textarea').forEach(function (area) { if (window.wp && window.wp.editor && window.tinymce && window.tinymce.get(area.id)) { window.wp.editor.remove(area.id); } });
                 form.replaceWith(replacement); pcovMountAll(replacement);
-                replacement.querySelector('[data-pcov-feedback]').textContent = mode === 'draft' ? config.messages.draft : config.messages.saved;
-                replacement.querySelector('[data-pcov-feedback]').focus();
+                if (window.pcovGuest) { window.pcovGuest.mount(replacement); }
+                if (window.pcovChallenge) { window.pcovChallenge.mount(replacement); }
+                var nextFeedback = replacement.querySelector('[data-pcov-feedback]') || replacement.querySelector('[data-pcov-guest-status]');
+                if (nextFeedback) { nextFeedback.textContent = mode === 'draft' ? config.messages.draft : config.messages.saved; nextFeedback.setAttribute('tabindex', '-1'); nextFeedback.focus(); }
+                replacement.dispatchEvent(new window.CustomEvent('pcov:mounted', {bubbles: true}));
             }).catch(function () { if (form.isConnected) { pcovFeedback(config.messages.reload, false); } });
         }
 
@@ -522,6 +533,20 @@
             });
             (input.clear_fields || []).forEach(function (id) { var field = pcovOwnFields(container).filter(function (candidate) { return pcovControl(candidate).config.id === id; })[0]; if (field) { pcovControl(field).clear = true; pcovControl(field).dirty = true; field.classList.add('pcov-form-cleared'); pcovRestoreMedia(field, id, null, true); } });
         }
+
+        function pcovFlushGuestProgress() {
+            window.clearTimeout(state.autosaveTimer);
+            if (config.guest !== true || state.busy || state.terminal || state.uncertain || !state.progressReady || !config.progress_transport.save_url) { return window.Promise.reject(new Error(config.messages.progress_failed)); }
+            if (state.progressInFlight) { return state.progressPromise.then(pcovFlushGuestProgress); }
+            state.progressInFlight = true;
+            var sequence = ++state.saveRequest;
+            state.progressPromise = pcovRequest(config.progress_transport.save_url, 'POST', {form_revision: config.form_revision, post_id: config.target.id, expected_revision: config.target.revision, placement_key: config.placement_key, input: pcovCollect(form, config.target.id === null, true), step: state.step, remember: false}, config.progress_transport).then(function (result) {
+                if (sequence === state.saveRequest) { form.querySelector('[data-pcov-progress-feedback]').textContent = config.messages.progress_saved; }
+                return result;
+            }).finally(function () { state.progressInFlight = false; state.progressQueued = false; });
+            return state.progressPromise;
+        }
+        if (config.guest === true) { form.pcovGuestProgress = pcovFlushGuestProgress; }
 
         function pcovScheduleProgress() {
             window.clearTimeout(state.autosaveTimer);
@@ -592,6 +617,7 @@
         if (config.progress_transport.load_url) {
             pcovRequest(config.progress_transport.load_url, 'GET', null, config.progress_transport).then(function (saved) { if (saved && saved.input && !form.querySelector('[data-pcov-media][aria-busy="true"]') && !pcovList(form, '[data-pcov-field]').some(function (field) { return pcovControl(field).dirty; })) { pcovApply(form, saved.input); state.step = saved.step || 0; if (form.querySelector('[data-pcov-remember]')) { form.querySelector('[data-pcov-remember]').checked = saved.remember === true; } pcovApplicable(); pcovShowStep(false); } state.progressReady = true; }).catch(function () { state.progressReady = true; form.querySelector('[data-pcov-progress-feedback]').textContent = config.messages.progress_failed; });
         } else { state.progressReady = true; }
+        pcovList(form, '[data-pcov-js-required]').forEach(function (notice) { notice.hidden = true; });
     }
 
     function pcovMountAll(container) {

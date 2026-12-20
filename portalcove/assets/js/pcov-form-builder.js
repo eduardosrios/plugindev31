@@ -83,7 +83,13 @@
     input.value = value === null || value === undefined ? '' : String( value );
     input.addEventListener( 'input', function () { var next = input.value; if ( schema.type === 'integer' || schema.type === 'number' ) { if ( next === '' || ! Number.isSafeInteger( Number( next ) ) ) { input.setCustomValidity( __( 'Enter a whole number.', 'portalcove' ) ); return; } next = Number( next ); } input.setCustomValidity( '' ); set( next ); changed(); } );
    }
-   input.id = uid( 'pcov_builder_' ); var caption = node( 'label', label( key ) ); caption.htmlFor = input.id; holder.appendChild( caption ); holder.appendChild( input ); return input;
+   input.id = uid( 'pcov_builder_' ); var caption = node( 'label', schema.title || label( key ) ); caption.htmlFor = input.id; holder.appendChild( caption ); holder.appendChild( input ); return input;
+  }
+  function workflowReset( path, property, remove ) {
+   if ( path !== 'workflow' && path.indexOf( 'workflow.' ) !== 0 ) { return; }
+   var settingPath = path === 'workflow' ? property : path.slice( 9 ) + '.' + property;
+   definition.payload.workflow_reset = ( definition.payload.workflow_reset || [] ).filter( function ( previousPath ) { return previousPath !== settingPath && previousPath.indexOf( settingPath + '.' ) !== 0 && settingPath.indexOf( previousPath + '.' ) !== 0; } );
+   if ( remove ) { definition.payload.workflow_reset.push( settingPath ); }
   }
   function propertyEditor( parent, shape, object, key, path, field ) {
    var schema = resolve( shape ); var holder = node( 'div', undefined, 'pcov-builder-property' ); parent.appendChild( holder );
@@ -94,6 +100,13 @@
   }
   function renderValue( holder, shape, value, set, key, path, field ) {
    var schema = resolve( shape ); var variants = variantList( schema );
+   if ( path.indexOf( 'workflow.guest.' ) === 0 && [ 'name_field_id', 'email_field_id', 'url_field_id' ].indexOf( key ) !== -1 ) {
+    var fieldTypes = key === 'name_field_id' ? [ 'text' ] : key === 'email_field_id' ? [ 'email', 'secondary_email' ] : [ 'url' ];
+    var fieldChoice = node( 'select' ); fieldChoice.id = uid( 'pcov_builder_' ); var fieldCaption = node( 'label', label( key ) ); fieldCaption.htmlFor = fieldChoice.id;
+    var noField = node( 'option', __( 'Choose a field', 'portalcove' ) ); noField.value = ''; fieldChoice.appendChild( noField );
+    definition.payload.schema.fields.filter( function ( item ) { return fieldTypes.indexOf( item.type ) !== -1; } ).forEach( function ( item ) { var option = node( 'option', item.label ); option.value = item.id; fieldChoice.appendChild( option ); } );
+    fieldChoice.value = value === null ? '' : value; fieldChoice.addEventListener( 'change', function () { set( fieldChoice.value || null ); changed(); } ); holder.appendChild( fieldCaption ); holder.appendChild( fieldChoice ); return;
+   }
    if ( variants ) {
     var index = variants.findIndex( function ( variant ) { return matches( value, variant ); } ); if ( index < 0 ) { index = 0; }
     var select = node( 'select' ); select.setAttribute( 'aria-label', label( key ) ); variants.forEach( function ( variant, i ) { var option = node( 'option', titleVariant( variant, i ) ); option.value = i; select.appendChild( option ); } ); select.value = index; holder.appendChild( node( 'span', label( key ), 'pcov-builder-property-title' ) ); holder.appendChild( select ); var body = node( 'div' ); holder.appendChild( body );
@@ -119,14 +132,23 @@
     rowFields.forEach( function ( child ) { var enabled = node( 'input' ); enabled.type = 'checkbox'; enabled.checked = own( value, child.id ); var caption = node( 'label' ); caption.appendChild( enabled ); caption.appendChild( document.createTextNode( ' ' + child.label ) ); rowGroup.appendChild( caption ); var body = node( 'div' ); rowGroup.appendChild( body ); function drawRow() { body.replaceChildren(); if ( own( value, child.id ) ) { renderValue( body, defaultShape( child ), value[ child.id ], function ( next ) { value[ child.id ] = next; }, child.label, path + '.' + child.id, child ); } } enabled.addEventListener( 'change', function () { if ( enabled.checked ) { value[ child.id ] = empty( defaultShape( child ) ); } else { delete value[ child.id ]; } changed(); drawRow(); } ); drawRow(); } ); return;
    }
    if ( schema.type === 'object' ) {
-    var group = node( 'fieldset' ); group.appendChild( node( 'legend', label( key ) ) ); holder.appendChild( group ); var properties = schema.properties || {};
+    var group = node( 'fieldset' ); group.appendChild( node( 'legend', schema.title || label( key ) ) ); holder.appendChild( group ); var properties = schema.properties || {};
     Object.keys( properties ).forEach( function ( property ) {
      if ( ( key === 'field' || key === 'child' ) && ( property === 'id' || property === 'type' || property === 'options' ) ) { return; }
      var required = ( schema.required || [] ).indexOf( property ) !== -1; var row = node( 'div', undefined, 'pcov-builder-property-row' ); group.appendChild( row );
+     if ( ! required && typeof properties[ property ].default === 'boolean' && ( path === 'workflow' || path.indexOf( 'workflow.' ) === 0 ) ) {
+      var booleanShape = properties[ property ];
+      var drawBoolean = function () {
+       row.replaceChildren(); primitive( row, booleanShape, own( value, property ) ? value[ property ] : booleanShape.default, function ( next ) { value[ property ] = next; workflowReset( path, property, false ); }, property );
+       var resetBoolean = button( __( 'Use default', 'portalcove' ), function () { delete value[ property ]; workflowReset( path, property, true ); changed(); drawBoolean(); row.querySelector( 'button' ).focus(); } );
+       resetBoolean.setAttribute( 'aria-label', __( 'Use default', 'portalcove' ) + ': ' + ( booleanShape.title || label( property ) ) ); row.appendChild( resetBoolean );
+       row.appendChild( node( 'p', booleanShape.default ? __( 'Default: on', 'portalcove' ) : __( 'Default: off', 'portalcove' ) ) );
+      }; drawBoolean(); return;
+     }
      if ( ! required ) {
-      var toggle = node( 'input' ); toggle.type = 'checkbox'; toggle.checked = own( value, property ); var toggleLabel = node( 'label' ); toggleLabel.appendChild( toggle ); toggleLabel.appendChild( document.createTextNode( ' ' + label( property ) ) ); row.appendChild( toggleLabel ); var content = node( 'div' ); row.appendChild( content );
+      var toggle = node( 'input' ); toggle.type = 'checkbox'; toggle.checked = own( value, property ); var toggleLabel = node( 'label' ); toggleLabel.appendChild( toggle ); toggleLabel.appendChild( document.createTextNode( ' ' + ( properties[ property ].title || label( property ) ) ) ); row.appendChild( toggleLabel ); var content = node( 'div' ); row.appendChild( content );
       var drawOptional = function () { content.replaceChildren(); if ( own( value, property ) ) { propertyEditor( content, properties[ property ], value, property, path + '.' + property, field ); } };
-      toggle.addEventListener( 'change', function () { if ( toggle.checked ) { value[ property ] = empty( properties[ property ] ); } else { delete value[ property ]; } changed(); drawOptional(); } ); drawOptional();
+      toggle.addEventListener( 'change', function () { workflowReset( path, property, ! toggle.checked ); if ( toggle.checked ) { value[ property ] = empty( properties[ property ] ); } else { delete value[ property ]; } changed(); drawOptional(); } ); drawOptional();
      } else { propertyEditor( row, properties[ property ], value, property, path + '.' + property, field ); }
     } ); return;
    }
@@ -198,6 +220,7 @@
    propertyEditor( settingsRoot, { enum: [ 'draft', 'enabled', 'disabled' ] }, definition, 'state', 'state', null );
    renderValue( settingsRoot, { type: 'object', required: [ 'kind', 'type' ], properties: { kind: { enum: [ 'post', 'user', 'term' ] }, type: { anyOf: [ { type: 'string', maxLength: 64 }, { type: 'null' } ] } } }, payload.target, function ( next ) { payload.target = next; }, 'target', 'target', null );
    renderValue( settingsRoot, metadata.form.properties.ui, payload.schema.ui, function ( next ) { payload.schema.ui = next; }, 'ui', 'ui', null );
+   settingsRoot.appendChild( node( 'p', __( 'Form restrictions only narrow current permissions. Choose permitted status changes explicitly; allowed submission statuses do not grant permission. Unchecking a saved option restores its default. Posting prices use exact whole minor currency units, for example 100 means 1.00 in a two-decimal currency.', 'portalcove' ) ) );
    renderValue( settingsRoot, metadata.workflow, payload.workflow, function ( next ) { payload.workflow = next; }, 'workflow', 'workflow', null );
   }
   function previewField( field, container ) {

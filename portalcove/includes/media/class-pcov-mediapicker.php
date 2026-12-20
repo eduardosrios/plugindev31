@@ -75,9 +75,10 @@ final class Pcov_MediaPicker {
 	 * @param array  $target Actual resource target.
 	 * @param array  $actor Current actor.
 	 * @param string $instance_id Unique containing form instance.
+	 * @param array  $native_context Actual native nonce context, empty for frontend rendering.
 	 * @return string|\WP_Error Escaped owned markup or an actionable unavailable error.
 	 */
-	public function pcov_render( array $field, mixed $value, array $form, array $target, array $actor, string $instance_id ): string|\WP_Error {
+	public function pcov_render( array $field, mixed $value, array $form, array $target, array $actor, string $instance_id, array $native_context = array() ): string|\WP_Error {
 		$current = $this->pcov_forms->pcov_load( $form['form_id'] ?? 0, $form['revision'] ?? null );
 		if ( is_wp_error( $current ) ) {
 			return $current; }
@@ -93,22 +94,25 @@ final class Pcov_MediaPicker {
 		}
 		if ( ! is_array( $saved ) || ! in_array( $saved['type'], array( 'media', 'file', 'image', 'audio', 'video', 'avatar', 'profile_photo', 'cover_photo', 'signature', 'rich_text', 'teeny' ), true ) || 1 !== preg_match( '/\A[A-Za-z][A-Za-z0-9_-]{0,127}\z/D', $instance_id ) ) {
 			return $this->pcov_error(); }
-		$operation = $current['workflow']['validation_operation'] ?? ( 'post' === $target['kind'] ? ( null === $target['id'] ? 'pcov_content_create' : 'pcov_content_edit' ) : ( null === $target['id'] ? 'pcov_account_register' : 'pcov_profile_edit' ) );
+		$operation = $current['workflow']['validation_operation'] ?? ( 'post' === $target['kind'] ? ( null === $target['id'] ? 'pcov_content_create' : 'pcov_content_edit' ) : ( null === $target['id'] ? 'pcov_account_register' : ( ( $actor['user_id'] ?? null ) === $target['id'] ? 'pcov_profile_edit' : 'pcov_user_edit' ) ) );
 		$decision  = $this->pcov_policy->pcov_decide(
 			$actor,
 			$operation,
 			$target,
-			array(
-				'form'      => $current,
-				'mode'      => 'draft',
-				'field_ids' => array( $saved['id'] ),
+			array_merge(
+				$native_context,
+				array(
+					'form'      => $current,
+					'mode'      => 'draft',
+					'field_ids' => array( $saved['id'] ),
+				)
 			)
 		);
 		if ( is_wp_error( $decision ) ) {
 			return $decision;
 		} if ( ! in_array( $saved['id'], $decision['allowed_fields'] ?? array(), true ) ) {
 			return $this->pcov_error(); }
-		$config = call_user_func( $this->pcov_transport, $actor, $current, $target, $saved );
+		$config = call_user_func( $this->pcov_transport, $actor, $current, $target, $saved, $native_context );
 		if ( is_wp_error( $config ) ) {
 			return $config; }
 		if ( ! is_array( $config ) || ! is_array( $config['endpoints'] ?? null ) || ! is_string( $config['nonce'] ?? null ) || '' === $config['nonce'] || array_diff( array_keys( $config ), array( 'endpoints', 'nonce', 'context_key' ) ) || array_diff( array_keys( $config['endpoints'] ), array( 'list', 'library', 'begin', 'chunk', 'complete', 'capture', 'crop', 'preview', 'remove', 'insert' ) ) ) {
@@ -190,12 +194,13 @@ final class Pcov_MediaPicker {
 	 * @param array  $field Saved rich field.
 	 * @param array  $model Trusted actor, form, target and instance_id from the form runtime.
 	 * @param string $path Actual field path used only to create a unique owned DOM identifier.
+	 * @param array  $native_context Actual native profile nonce context or empty frontend context.
 	 * @return string|\WP_Error Real media controls or useful unavailable error.
 	 */
-	public function pcov_render_rich( array $field, array $model, string $path ): string|\WP_Error {
+	public function pcov_render_rich( array $field, array $model, string $path, array $native_context = array() ): string|\WP_Error {
 		if ( ! is_array( $model['form'] ?? null ) || ! is_array( $model['target'] ?? null ) || ! is_array( $model['actor'] ?? null ) || ! is_string( $model['instance_id'] ?? null ) ) {
 			return $this->pcov_error();
 		} $instance = substr( $model['instance_id'], 0, 100 ) . '-' . substr( hash( 'sha256', $path ), 0, 12 );
-		return $this->pcov_render( $field, array(), $model['form'], $model['target'], $model['actor'], $instance );
+		return $this->pcov_render( $field, array(), $model['form'], $model['target'], $model['actor'], $instance, $native_context );
 	}
 }

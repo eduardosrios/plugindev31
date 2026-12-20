@@ -37,10 +37,18 @@ function pcov_render_guest_identity( array $view ): void {
 		$url = wp_parse_url( $action['url'] );
 		if ( ! is_array( $url ) || isset( $url['user'] ) || isset( $url['pass'] ) || ( $url['scheme'] ?? null ) !== ( $origin['scheme'] ?? null ) || ( $url['host'] ?? null ) !== ( $origin['host'] ?? null ) || ( $url['port'] ?? null ) !== ( $origin['port'] ?? null ) ) {
 			continue; }
+		$ticket_url = $action['ticket_url'] ?? null;
+		if ( null !== $ticket_url ) {
+			$parsed = is_string( $ticket_url ) ? wp_parse_url( $ticket_url ) : false;
+			if ( ! is_array( $parsed ) || isset( $parsed['user'] ) || isset( $parsed['pass'] ) || ( $parsed['scheme'] ?? null ) !== ( $origin['scheme'] ?? null ) || ( $parsed['host'] ?? null ) !== ( $origin['host'] ?? null ) || ( $parsed['port'] ?? null ) !== ( $origin['port'] ?? null ) ) {
+				continue;
+			}
+		}
 		$actions[ $key ] = array(
 			'url'                => $action['url'],
 			'ticket'             => $action['ticket'],
 			'nonce'              => $action['nonce'],
+			'ticket_url'         => $ticket_url,
 			'challenge_required' => true === ( $action['challenge_required'] ?? false ),
 		);
 	}
@@ -56,11 +64,14 @@ function pcov_render_guest_identity( array $view ): void {
 		if ( is_string( $view['notice'] ?? null ) && '' !== $view['notice'] ) :
 			?>
 			<p><?php echo esc_html( $view['notice'] ); ?></p><?php endif; ?>
+		<?php if ( isset( $actions['open'] ) ) : ?>
+			<label><input type="checkbox" data-pcov-guest-remember="true"> <?php esc_html_e( 'Keep this private guest session for up to 7 days on this browser.', 'portalcove' ); ?></label>
+		<?php endif; ?>
 		<?php foreach ( $actions as $key => $action ) : ?>
 			<button type="button" data-pcov-guest-action="<?php echo esc_attr( $key ); ?>"><?php echo esc_html( $labels[ $key ] ); ?></button>
 		<?php endforeach; ?>
 		<?php
-		if ( array() === $actions ) :
+		if ( array() === $actions && ( 'open' !== $view['state'] && 'verified' !== $view['state'] ) ) :
 			?>
 			<p><?php esc_html_e( 'Guest session actions are unavailable. Reload the form or contact the site owner.', 'portalcove' ); ?></p><?php endif; ?>
 		<p role="status" aria-live="polite" data-pcov-guest-status></p>

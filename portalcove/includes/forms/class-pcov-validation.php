@@ -208,7 +208,7 @@ final class Pcov_Validation {
 			return wp_kses_post( $value ); }
 		if ( true !== ( $field['options'][ $field['type'] ]['media_controls'] ?? false ) || ( ( $field['read_only'] ?? false ) && ! ( $context['baseline_validation'] ?? false ) ) ) {
 			return Pcov_FormErrors::pcov_field( 'read_only' ); }
-		$validated = $this->pcov_rich_media->pcov_validate( $context['actor'], $context['form'], $context['target'], $field['id'], $value );
+		$validated = $this->pcov_rich_media->pcov_validate( $context['actor'], $context['form'], $context['target'], $field['id'], $value, $context['native_context'] ?? array() );
 		if ( is_wp_error( $validated ) ) {
 			return $validated; }
 		$result = '';
@@ -495,7 +495,7 @@ final class Pcov_Validation {
 			if ( array_diff( array_keys( $ref ), array( 'kind', 'id', 'revision' ) ) || ! in_array( $ref['kind'] ?? null, array( 'attachment', 'private_asset' ), true ) || ! is_int( $ref['id'] ?? null ) || $ref['id'] < 1 || $ref['id'] > 9007199254740991 || ! array_key_exists( 'revision', $ref ) || ( null !== $ref['revision'] && ( ! is_int( $ref['revision'] ) || $ref['revision'] < 1 || $ref['revision'] > 9007199254740991 ) ) || isset( $seen[ $ref['kind'] . ':' . $ref['id'] ] ) ) {
 				return Pcov_FormErrors::pcov_field( 'asset' ); }
 			$seen[ $ref['kind'] . ':' . $ref['id'] ] = true;
-			$descriptor                              = $this->pcov_assets->pcov_resolve( $context['actor'], $context['form'], $context['target'], $ref );
+			$descriptor                              = ( array() !== ( $context['native_context'] ?? array() ) && $this->pcov_assets instanceof Pcov_WordPressAssetService ? $this->pcov_assets->pcov_resolve_backend( $context['actor'], $context['form'], $context['target'], $ref, $context['native_context'] ) : $this->pcov_assets->pcov_resolve( $context['actor'], $context['form'], $context['target'], $ref ) );
 			if ( is_wp_error( $descriptor ) ) {
 				return $descriptor; }
 			if ( 'attachment' === $ref['kind'] && 'own' === ( $options['library_scope'] ?? 'own' ) && ( ! is_int( $context['actor']['user_id'] ?? null ) || ( $descriptor['owner_user_id'] ?? null ) !== $context['actor']['user_id'] ) ) {

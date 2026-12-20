@@ -152,9 +152,10 @@ final class Pcov_RichMedia {
 	 * @param array  $target Actual form destination.
 	 * @param string $field_id Saved rich_text or teeny field.
 	 * @param string $html Rich HTML containing only inert private markers.
+	 * @param array  $native_context Actual native nonce context, empty for frontend validation.
 	 * @return array|\WP_Error Original HTML, validated markers and current private references.
 	 */
-	public function pcov_validate( array $actor, array $form, array $target, string $field_id, string $html ): array|\WP_Error {
+	public function pcov_validate( array $actor, array $form, array $target, string $field_id, string $html, array $native_context = array() ): array|\WP_Error {
 		$current = $this->pcov_forms->pcov_load( $form['form_id'] ?? 0, $form['revision'] ?? null );
 		if ( is_wp_error( $current ) ) {
 			return $current; }
@@ -170,15 +171,18 @@ final class Pcov_RichMedia {
 		}
 		if ( ! is_array( $saved ) || ! in_array( $saved['type'], array( 'rich_text', 'teeny' ), true ) || true !== ( $saved['options'][ $saved['type'] ]['media_controls'] ?? false ) || ( $current['target']['kind'] ?? null ) !== ( $target['kind'] ?? null ) ) {
 			return $this->pcov_error(); }
-		$operation = $current['workflow']['validation_operation'] ?? ( 'post' === $target['kind'] ? ( null === $target['id'] ? 'pcov_content_create' : 'pcov_content_edit' ) : 'pcov_profile_edit' );
+		$operation = $current['workflow']['validation_operation'] ?? ( 'post' === $target['kind'] ? ( null === $target['id'] ? 'pcov_content_create' : 'pcov_content_edit' ) : ( ( $actor['user_id'] ?? null ) === $target['id'] ? 'pcov_profile_edit' : 'pcov_user_edit' ) );
 		$decision  = $this->pcov_policy->pcov_decide(
 			$actor,
 			$operation,
 			$target,
-			array(
-				'form'      => $current,
-				'field_ids' => array( $field_id ),
-				'mode'      => 'draft',
+			array_merge(
+				$native_context,
+				array(
+					'form'      => $current,
+					'field_ids' => array( $field_id ),
+					'mode'      => 'draft',
+				)
 			)
 		);
 		if ( is_wp_error( $decision ) ) {
@@ -190,7 +194,7 @@ final class Pcov_RichMedia {
 			return $markers;
 		} $assets = array();
 		foreach ( $markers as $index => $marker ) {
-			$descriptor = $this->pcov_assets->pcov_resolve( $actor, $current, $target, $marker['asset_ref'] );
+			$descriptor = ( array() !== $native_context && $this->pcov_assets instanceof Pcov_WordPressAssetService ? $this->pcov_assets->pcov_resolve_backend( $actor, $current, $target, $marker['asset_ref'], $native_context ) : $this->pcov_assets->pcov_resolve( $actor, $current, $target, $marker['asset_ref'] ) );
 			if ( is_wp_error( $descriptor ) ) {
 				return $descriptor;
 			} if ( ( $descriptor['field_id'] ?? null ) !== $field_id || 'upload' !== ( $descriptor['purpose'] ?? null ) || ( 'image' === $marker['kind'] && ! str_starts_with( $descriptor['mime'], 'image/' ) ) ) {
@@ -262,6 +266,89 @@ final class Pcov_RichMedia {
 	}
 
 	/**
+	 * Rebases private user rich-media markers or writes explicitly public user attachments.
+	 *
+	 * @since 0.1.0
+	 * @param array  $actor Current request-issued native actor.
+	 * @param array  $form Current saved user form.
+	 * @param array  $target Actual native user target.
+	 * @param string $field_id Exact saved rich field.
+	 * @param string $html Validated original rich value.
+	 * @param array  $bound Exact asset binding results.
+	 * @param array  $native_context Verified native profile context, or empty for frontend.
+	 * @return string|\WP_Error Authorized persisted rich value.
+	 */
+	public function pcov_rewrite_user( array $actor, array $form, array $target, string $field_id, string $html, array $bound, array $native_context = array() ): string|\WP_Error {
+		if ( 'user' !== ( $target['kind'] ?? null ) || 'user' !== ( $target['type'] ?? null ) || ! is_int( $target['id'] ?? null ) || ! get_userdata( $target['id'] ) ) {
+			return $this->pcov_error();
+		}
+		$validated = $this->pcov_validate( $actor, $form, $target, $field_id, $html, $native_context );
+		if ( is_wp_error( $validated ) ) {
+			return $validated;
+		}
+		$current_form = $this->pcov_forms->pcov_load( $form['form_id'], $form['revision'] );
+		if ( is_wp_error( $current_form ) ) {
+			return $current_form;
+		}
+		$field = null;
+		foreach ( $current_form['schema']['fields'] as $saved ) {
+			if ( $saved['id'] === $field_id ) {
+				$field = $saved;
+				break; }
+		}
+		if ( ! is_array( $field ) || 'user_meta' !== $field['binding']['kind'] ) {
+			return $this->pcov_error(); }
+		$public = true === ( $field['output']['public'] ?? false );
+		$by_id  = array();
+		foreach ( $bound as $descriptor ) {
+			if ( ! is_array( $descriptor ) || 'private_asset' !== ( $descriptor['asset']['kind'] ?? null ) || ! is_int( $descriptor['asset']['id'] ?? null ) || isset( $by_id[ $descriptor['asset']['id'] ] ) || ( $descriptor['field_id'] ?? null ) !== $field_id ) {
+				return $this->pcov_error(); }
+			$by_id[ $descriptor['asset']['id'] ] = $descriptor;
+		}
+		if ( count( $by_id ) !== count( $validated['markers'] ) ) {
+			return $this->pcov_error(); }
+		$result = '';
+		$cursor = 0;
+		foreach ( $validated['markers'] as $marker ) {
+			$id = $marker['asset_ref']['id'];
+			if ( ! isset( $by_id[ $id ] ) ) {
+				return $this->pcov_error(); }
+			$current = array() !== $native_context && $this->pcov_assets instanceof Pcov_WordPressAssetService ? $this->pcov_assets->pcov_resolve_backend( $actor, $current_form, $target, $by_id[ $id ]['asset'], $native_context ) : $this->pcov_assets->pcov_resolve( $actor, $current_form, $target, $by_id[ $id ]['asset'] );
+			if ( is_wp_error( $current ) ) {
+				return $current; }
+			if ( ( $current['bound_target']['kind'] ?? null ) !== 'user' || ( $current['bound_target']['id'] ?? null ) !== $target['id'] || $current['asset'] !== $by_id[ $id ]['asset'] || $current['field_id'] !== $field_id ) {
+				return $this->pcov_error(); }
+			if ( ! $public ) {
+				if ( 'bound' !== $current['state'] || null !== $current['promoted_attachment_id'] ) {
+					return $this->pcov_error(); }
+				$replacement = $this->pcov_placeholder( $current['asset'], $marker['kind'], $marker['alt'] );
+				if ( is_wp_error( $replacement ) ) {
+					return $replacement; }
+			} else {
+				$attachment_id = $current['promoted_attachment_id'];
+				$attachment    = is_int( $attachment_id ) ? get_post( $attachment_id ) : null;
+				if ( 'promoted' !== $current['state'] || ! $attachment instanceof \WP_Post || 'attachment' !== $attachment->post_type || 0 !== (int) $attachment->post_parent || (int) get_post_meta( $attachment_id, '_pcov_source_asset', true ) !== $id || (int) get_post_meta( $attachment_id, '_pcov_target_user', true ) !== $target['id'] || (int) get_post_meta( $attachment_id, '_pcov_source_form', true ) !== $current_form['form_id'] || get_post_meta( $attachment_id, '_pcov_source_field', true ) !== $field_id || ( $by_id[ $id ]['promoted_attachment_id'] ?? null ) !== $attachment_id ) {
+					return $this->pcov_error(); }
+				$url = wp_get_attachment_url( $attachment_id );
+				if ( ! is_string( $url ) || '' === esc_url( $url, array( 'http', 'https' ) ) ) {
+					return $this->pcov_error(); }
+				if ( 'image' === $marker['kind'] ) {
+					if ( ! wp_attachment_is_image( $attachment_id ) ) {
+						return $this->pcov_error(); }
+					$replacement = wp_get_attachment_image( $attachment_id, 'full', false, array( 'alt' => $marker['alt'] ) );
+					if ( ! is_string( $replacement ) || '' === $replacement ) {
+						return $this->pcov_error(); }
+				} else {
+					$replacement = '<a href="' . esc_url( $url, array( 'http', 'https' ) ) . '">' . esc_html( '' !== $marker['alt'] ? $marker['alt'] : $current['filename'] ) . '</a>';
+				}
+			}
+			$result .= substr( $html, $cursor, $marker['offset'] - $cursor ) . $replacement;
+			$cursor  = $marker['offset'] + $marker['length'];
+		}
+		return $result . substr( $html, $cursor );
+	}
+
+	/**
 	 * Rejects invalid or unavailable rich-media references without exposing private bytes.
 	 *
 	 * @since 0.1.0
@@ -291,15 +378,16 @@ final class Pcov_RichMedia {
 	 * @param string $kind Image, audio, video or link selection.
 	 * @param string $alt Plain alternative or link text.
 	 * @param array  $presentation Finite alignment, link and image-size choices.
+	 * @param array  $native_context Actual native nonce context, empty for frontend insertion.
 	 * @return string|\WP_Error Actual insertion markup without a private stream URL.
 	 */
-	public function pcov_insert( array $actor, array $form, array $target, string $field_id, array $reference, string $kind, string $alt = '', array $presentation = array() ): string|\WP_Error {
-		$permitted = $this->pcov_validate( $actor, $form, $target, $field_id, '' );
+	public function pcov_insert( array $actor, array $form, array $target, string $field_id, array $reference, string $kind, string $alt = '', array $presentation = array(), array $native_context = array() ): string|\WP_Error {
+		$permitted = $this->pcov_validate( $actor, $form, $target, $field_id, '', $native_context );
 		if ( is_wp_error( $permitted ) ) {
 			return $permitted; }
 		if ( ! in_array( $kind, array( 'image', 'audio', 'video', 'link' ), true ) || ! mb_check_encoding( $alt, 'UTF-8' ) || mb_strlen( $alt ) > 2048 || array_diff( array_keys( $presentation ), array( 'alignment', 'link', 'size', 'custom_url' ) ) || ! in_array( $presentation['alignment'] ?? 'none', array( 'none', 'left', 'center', 'right' ), true ) || ! in_array( $presentation['link'] ?? 'none', array( 'none', 'media', 'attachment', 'custom_url' ), true ) || ! in_array( $presentation['size'] ?? 'full', array( 'full', 'large', 'medium', 'thumbnail' ), true ) ) {
 			return $this->pcov_error(); }
-		$descriptor = $this->pcov_assets->pcov_resolve( $actor, $form, $target, $reference );
+		$descriptor = ( array() !== $native_context && $this->pcov_assets instanceof Pcov_WordPressAssetService ? $this->pcov_assets->pcov_resolve_backend( $actor, $form, $target, $reference, $native_context ) : $this->pcov_assets->pcov_resolve( $actor, $form, $target, $reference ) );
 		if ( is_wp_error( $descriptor ) ) {
 			return $descriptor; }
 		if ( 'private_asset' === ( $reference['kind'] ?? null ) ) {

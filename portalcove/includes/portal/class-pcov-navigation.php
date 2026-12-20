@@ -292,9 +292,13 @@ final class Pcov_Navigation {
 		}
 		if ( null === $panel ) {
 			return $this->pcov_error( 'pcov_not_found', 404 ); }
-		$destination             = $panel['destination'];
-		$context['dashboard_id'] = $definition['id'];
-		$context['panel_id']     = $id;
+		$destination                   = $panel['destination'];
+		$context['dashboard_id']       = $definition['id'];
+		$context['panel_id']           = $id;
+		$context['dashboard_revision'] = $definition['revision'];
+		if ( 'panel' === $destination['type'] && 'content' === ( $destination['key'] ?? null ) ) {
+			$context['content_form_id'] = $destination['form_id'];
+		}
 		if ( 'panel' === $destination['type'] ) {
 			$renderer = $this->pcov_renderers[ $destination['key'] ] ?? null;
 			if ( null === $renderer ) {
@@ -405,13 +409,15 @@ final class Pcov_Navigation {
 	private function pcov_destination( array $destination ): array|\WP_Error {
 		$type = $destination['type'] ?? null;
 		$keys = array(
-			'panel'      => array( 'type', 'key' ),
+			'panel'      => 'content' === ( $destination['key'] ?? null ) ? array( 'type', 'key', 'form_id' ) : array( 'type', 'key' ),
 			'local_page' => array( 'type', 'page_id' ),
 			'internal'   => array( 'type', 'page_id' ),
 			'native'     => array( 'type', 'surface', 'params' ),
 			'external'   => array( 'type', 'url', 'new_tab' ),
 		);
 		if ( ! is_string( $type ) || ! isset( $keys[ $type ] ) || array_diff( array_keys( $destination ), $keys[ $type ] ) || array_diff( $keys[ $type ], array_keys( $destination ) ) ) {
+			return $this->pcov_error( 'pcov_invalid_destination', 422 ); }
+		if ( 'panel' === $type && 'content' === ( $destination['key'] ?? null ) && ( ! is_int( $destination['form_id'] ?? null ) || $destination['form_id'] < 1 || $destination['form_id'] > 9007199254740991 ) ) {
 			return $this->pcov_error( 'pcov_invalid_destination', 422 ); }
 		if ( 'panel' === $type && ( ! is_string( $destination['key'] ) || ! isset( $this->pcov_renderers[ $destination['key'] ] ) ) ) {
 			return $this->pcov_error( 'pcov_invalid_destination', 422 ); }

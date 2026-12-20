@@ -108,7 +108,7 @@ final class Pcov_FormRuntime {
 		$this->pcov_preview     = $preview;
 		$this->pcov_operations  = $operations;
 		$this->pcov_adapters    = array();
-		foreach ( array( 'account', 'term', 'guest', 'media', 'captcha', 'map', 'qr', 'pricing', 'layout', 'rich_media', 'progress_transport', 'preview_transport', 'refresh_transport' ) as $name ) {
+		foreach ( array( 'account', 'term', 'guest', 'guest_identity', 'media', 'captcha', 'map', 'qr', 'pricing', 'layout', 'rich_media', 'progress_transport', 'preview_transport', 'refresh_transport' ) as $name ) {
 			if ( isset( $adapters[ $name ] ) && is_callable( $adapters[ $name ] ) ) {
 				$this->pcov_adapters[ $name ] = \Closure::fromCallable( $adapters[ $name ] );
 			}
@@ -149,7 +149,7 @@ final class Pcov_FormRuntime {
 	 * @return array|\WP_Error Current authorized model.
 	 */
 	public function pcov_model( int $form_id, array $options = array() ): array|\WP_Error {
-		if ( array_diff( array_keys( $options ), array( 'post_id', 'placement_key', 'title', 'description', 'preview_only', 'save_progress' ) ) || ( isset( $options['post_id'] ) && ( ! is_int( $options['post_id'] ) || 1 > $options['post_id'] ) ) || ( isset( $options['preview_only'] ) && ! is_bool( $options['preview_only'] ) ) || ( isset( $options['save_progress'] ) && ! is_bool( $options['save_progress'] ) ) ) {
+		if ( array_diff( array_keys( $options ), array( 'post_id', 'placement_key', 'title', 'description', 'preview_only', 'save_progress', 'inline_field_id', 'inline_transport' ) ) || ( isset( $options['post_id'] ) && ( ! is_int( $options['post_id'] ) || 1 > $options['post_id'] ) ) || ( isset( $options['preview_only'] ) && ! is_bool( $options['preview_only'] ) ) || ( isset( $options['save_progress'] ) && ! is_bool( $options['save_progress'] ) ) ) {
 			return self::pcov_error( 'pcov_form_options', __( 'This form could not be opened.', 'portalcove' ), 422 );
 		}
 		$form = $this->pcov_forms->pcov_load( $form_id );
@@ -171,6 +171,14 @@ final class Pcov_FormRuntime {
 			$downstream = ( $this->pcov_adapters['guest'] )( $form, $options );
 			if ( is_array( $downstream ) ) {
 				$actor = $downstream['actor'] ?? $actor;
+				if ( is_array( $actor ) && 'guest' === ( $actor['kind'] ?? null ) ) {
+					$fresh        = $this->pcov_actors->pcov_revalidate( $actor );
+					$guest_target = $downstream['target'] ?? null;
+					if ( is_wp_error( $fresh ) || ! is_array( $guest_target ) || 'post' !== ( $guest_target['kind'] ?? null ) || $guest_target['type'] !== $form['target']['type'] || ! is_int( $guest_target['id'] ?? null ) || 'pcov_guest_save_draft' !== ( $downstream['operation'] ?? null ) ) {
+						return self::pcov_error( 'pcov_guest_changed', __( 'Reload this guest form before continuing.', 'portalcove' ), 409 );
+					}
+					$target = $guest_target;
+				}
 			}
 		}
 		if ( is_wp_error( $actor ) || ! is_array( $actor ) ) {
@@ -192,14 +200,14 @@ final class Pcov_FormRuntime {
 				return is_wp_error( $downstream ) ? $downstream : self::pcov_error( 'pcov_form_unavailable', __( 'This form cannot be opened yet.', 'portalcove' ), 503 );
 			}
 		}
-		$operation = 'post' === $target['kind'] ? ( null === $target['id'] ? 'pcov_content_create' : 'pcov_content_edit' ) : ( $downstream['operation'] ?? '' );
+		$operation = 'guest' === $actor['kind'] ? 'pcov_guest_save_draft' : ( 'post' === $target['kind'] ? ( null === $target['id'] ? 'pcov_content_create' : 'pcov_content_edit' ) : ( $downstream['operation'] ?? '' ) );
 		$decision  = $this->pcov_policy->pcov_decide(
 			$actor,
 			$operation,
 			$target,
 			array(
 				'form' => $form,
-				'mode' => 'final',
+				'mode' => 'guest' === $actor['kind'] ? 'draft' : 'final',
 			)
 		);
 		if ( is_wp_error( $decision ) ) {
@@ -227,7 +235,7 @@ final class Pcov_FormRuntime {
 			if ( is_wp_error( $read ) ) {
 				return $read;
 			}
-			$values = $read['values'];
+			$values = 'guest' === $actor['kind'] ? array_replace( $read['values'], $values ) : $read['values'];
 		}
 		$fields    = array();
 		$available = array();
@@ -286,7 +294,7 @@ final class Pcov_FormRuntime {
 			)
 		)['values'];
 		$instance  = 'pcov-form-' . wp_generate_uuid4();
-		$placement = $options['placement_key'] ?? $instance;
+		$placement = $options['placement_key'] ?? ( 'guest' === $actor['kind'] ? 'pcov_guest' : $instance );
 		if ( ! is_string( $placement ) || 1 !== preg_match( '/^[A-Za-z0-9_-]{1,100}$/D', $placement ) ) {
 			return self::pcov_error( 'pcov_form_options', __( 'This form could not be opened.', 'portalcove' ), 422 );
 		}
@@ -319,7 +327,131 @@ final class Pcov_FormRuntime {
 		foreach ( array( 'progress_transport', 'preview_transport', 'refresh_transport' ) as $name ) {
 			$model[ $name ] = ! $preview_only && ( 'progress_transport' !== $name || false !== ( $options['save_progress'] ?? true ) ) && isset( $this->pcov_adapters[ $name ] ) ? ( $this->pcov_adapters[ $name ] )( $actor, $form, $target, $placement ) : array();
 		}
+		if ( 'guest' === $actor['kind'] && ! $preview_only ) {
+			if ( ! isset( $this->pcov_adapters['guest_identity'] ) ) {
+				return self::pcov_error( 'pcov_guest_unavailable', __( 'Guest session controls are unavailable.', 'portalcove' ), 503 );
+			}
+			$identity = ( $this->pcov_adapters['guest_identity'] )( $form, $instance );
+			if ( is_wp_error( $identity ) || ! is_array( $identity['view'] ?? null ) || ! is_string( $identity['challenge']['html'] ?? null ) ) {
+				return is_wp_error( $identity ) ? $identity : self::pcov_error( 'pcov_guest_unavailable', __( 'Guest session controls are unavailable.', 'portalcove' ), 503 );
+			}
+			$model['guest_identity'] = $identity;
+			wp_enqueue_script( 'pcov-guest', PCOV_URL . 'assets/js/pcov-guest.js', array( 'wp-i18n' ), PCOV_VERSION, true );
+		}
+		if ( isset( $options['inline_field_id'] ) || isset( $options['inline_transport'] ) ) {
+			return $this->pcov_inline_model( $model, $options );
+		}
 		return $model;
+	}
+
+	/**
+	 * Projects one current authorized root into a final-only bound inline editor.
+	 *
+	 * @since 0.1.0
+	 * @param array $model Current full server-authorized model and baseline.
+	 * @param array $options Trusted saved-panel inline selection and actual bound transport.
+	 * @return array|\WP_Error Projected model or a safe inline refusal.
+	 */
+	private function pcov_inline_model( array $model, array $options ): array|\WP_Error {
+		$id        = $options['inline_field_id'] ?? null;
+		$transport = $options['inline_transport'] ?? null;
+		$field     = is_string( $id ) ? ( $model['fields'][ $id ] ?? null ) : null;
+		if ( ! is_array( $field ) || null === $model['target']['id'] || 'post' !== $model['target']['kind'] || ! in_array( $id, $model['compiled']['roots'], true ) || ! isset( $model['available'][ $id ] ) || $field['read_only'] || $field['hidden'] || in_array( $field['type'], array( 'password', 'captcha', 'math_captcha', 'terms', 'hidden', 'pricing_total' ), true ) || ! is_array( $transport ) || array_diff( array_keys( $transport ), array( 'ticket_url', 'submit_url', 'nonce' ) ) || ! is_string( $transport['nonce'] ?? null ) || ! wp_verify_nonce( $transport['nonce'], 'wp_rest' ) ) {
+			return self::pcov_error( 'pcov_inline_denied', __( 'Open the full form to edit this field.', 'portalcove' ), 403 );
+		}
+		foreach ( array( 'ticket_url', 'submit_url' ) as $key ) {
+			if ( ! is_string( $transport[ $key ] ?? null ) || ! Pcov_Context::pcov_local_url( $transport[ $key ] ) || ! str_starts_with( $transport[ $key ], rest_url( 'portalcove/v1/dashboards/' ) ) ) {
+				return self::pcov_error( 'pcov_inline_denied', __( 'Open the full form to edit this field.', 'portalcove' ), 403 );
+			}
+		}
+		$roots = array( $id );
+		foreach ( $model['compiled']['roots'] as $root_id ) {
+			$guard = $model['fields'][ $root_id ] ?? null;
+			if ( is_array( $guard ) && ( ( 'terms' === $guard['type'] && $guard['required'] ) || in_array( $guard['type'], array( 'captcha', 'math_captcha' ), true ) ) ) {
+				$roots[] = $root_id;
+			}
+		}
+		$selected = array();
+		foreach ( $model['compiled']['order'] as $field_id ) {
+			$root = $field_id;
+			while ( null !== $model['compiled']['parents'][ $root ] ) {
+				$root = $model['compiled']['parents'][ $root ];
+			}
+			if ( in_array( $root, $roots, true ) && isset( $model['fields'][ $field_id ] ) ) {
+				$selected[ $field_id ] = $model['fields'][ $field_id ];
+			}
+		}
+		foreach ( $selected as $field_id => $definition ) {
+			$rules                              = array_merge( $model['compiled']['ancestors'][ $field_id ] ?? array(), array( $definition['condition'] ) );
+			$selected[ $field_id ]['condition'] = $this->pcov_inline_condition(
+				array(
+					'kind'  => 'all',
+					'rules' => $rules,
+				),
+				array_keys( $selected ),
+				$model
+			);
+		}
+		$model['inline_field_id']                        = $id;
+		$model['fields']                                 = $selected;
+		$model['values']                                 = array_intersect_key( $model['values'], $selected );
+		$model['available']                              = array_intersect_key( $model['available'], $selected );
+		$model['compiled']['order']                      = array_values( array_intersect( $model['compiled']['order'], array_keys( $selected ) ) );
+		$model['compiled']['parents']                    = array_intersect_key( $model['compiled']['parents'], $selected );
+		$model['compiled']['ancestors']                  = array_fill_keys( array_keys( $selected ), array() );
+		$model['form']['schema']['steps']                = array(
+			array(
+				'id'        => 'inline',
+				'label'     => $field['label'],
+				'condition' => null,
+				'children'  => array_map(
+					static fn( $root_id ) => array(
+						'kind'     => 'field',
+						'field_id' => $root_id,
+					),
+					$roots
+				),
+			),
+		);
+		$model['form']['schema']['ui']['multi_step']     = false;
+		$model['form']['schema']['ui']['success_action'] = 'retain';
+		$model['transport']                              = $transport;
+		$model['progress_transport']                     = array();
+		$model['preview_transport']                      = array();
+		$model['refresh_transport']                      = array();
+		return $model;
+	}
+
+
+	/**
+	 * Keeps selected-field and same-row conditions dynamic while fixing other facts.
+	 *
+	 * The server validator independently rereads all authorized native baseline
+	 * values. Only boolean results, never unrelated values or controls, enter
+	 * this client projection.
+	 *
+	 * @since 0.1.0
+	 * @param array|null $condition Actual compiled condition.
+	 * @param string[]   $selected Selected root/descendant and transient guard IDs.
+	 * @param array      $model Actual full authorized baseline model.
+	 * @return array|null Existing condition grammar with fixed external leaves.
+	 */
+	private function pcov_inline_condition( ?array $condition, array $selected, array $model ): ?array {
+		if ( null === $condition ) {
+			return null;
+		}
+		if ( in_array( $condition['kind'], array( 'all', 'any' ), true ) ) {
+			$condition['rules'] = array_map( fn( $rule ) => $this->pcov_inline_condition( $rule, $selected, $model ), $condition['rules'] );
+			return $condition;
+		}
+		if ( 'row' === $condition['ref']['scope'] || in_array( $condition['ref']['field_id'], $selected, true ) ) {
+			return $condition;
+		}
+		$matches = Pcov_Applicability::pcov_evaluate( $condition, $model['values'], $model['available'], $model['compiled']['fields'] );
+		return array(
+			'kind'  => $matches ? 'all' : 'any',
+			'rules' => array(),
+		);
 	}
 
 	/**
@@ -444,7 +576,11 @@ final class Pcov_FormRuntime {
 		wp_enqueue_style( 'pcov-form-runtime', PCOV_URL . 'assets/css/pcov-form-runtime.css', array(), PCOV_VERSION );
 		$editor = false;
 		$media  = false;
+		$qr     = false;
 		foreach ( $model['fields'] as $field ) {
+			if ( 'qr' === $field['type'] ) {
+				$qr = true;
+			}
 			if ( true === $field['layout']['icon']['enabled'] ) {
 				wp_enqueue_style( 'dashicons' ); }
 			if ( in_array( $field['type'], array( 'rich_text', 'teeny' ), true ) ) {
@@ -452,6 +588,9 @@ final class Pcov_FormRuntime {
 			if ( in_array( $field['type'], array( 'media', 'file', 'image', 'audio', 'video', 'avatar', 'profile_photo', 'cover_photo', 'signature' ), true ) || ( in_array( $field['type'], array( 'rich_text', 'teeny' ), true ) && true === ( $field['options'][ $field['type'] ]['media_controls'] ?? false ) ) ) {
 				$media = true;
 			}
+		}
+		if ( $qr ) {
+			wp_enqueue_script( 'pcov-qr', PCOV_URL . 'assets/js/pcov-qr.js', array(), PCOV_VERSION, true );
 		}
 		if ( $media && ! $model['preview_only'] ) {
 			wp_enqueue_style( 'pcov-media', PCOV_URL . 'assets/css/pcov-media.css', array(), PCOV_VERSION );
@@ -775,6 +914,9 @@ final class Pcov_FormRuntime {
 	 * @return array|\WP_Error Verified agreement receipt or truthful retryable failure.
 	 */
 	public function pcov_record_agreements( array $actor, int $form_id, int $form_revision, array $input, array $result ): array|\WP_Error {
+		if ( 'guest' === ( $actor['kind'] ?? null ) ) {
+			return $this->pcov_record_guest_agreements( $actor, $form_id, $form_revision, $result );
+		}
 		$form = $this->pcov_forms->pcov_load( $form_id, $form_revision );
 		if ( is_wp_error( $form ) ) {
 			return $form;
@@ -846,6 +988,123 @@ final class Pcov_FormRuntime {
 		);
 	}
 
+
+	/**
+	 * Reads the original accepted guest agreement without reopening a submitted scope.
+	 *
+	 * @since 0.1.0
+	 * @param array $result Actual completed native command result, never raw posted consent.
+	 * @return array|\WP_Error Original receipt, no-selected-terms acknowledgement, or refusal.
+	 */
+	public function pcov_read_guest_agreements( array $result ): array|\WP_Error {
+		$record = $this->pcov_guest_agreement_record( $result );
+		if ( is_wp_error( $record ) ) {
+			return $record;
+		}
+		if ( array() === $record['agreements'] ) {
+			return array( 'recorded' => false );
+		}
+		$stored  = get_option( 'pcov_agreement_' . $record['operation_id'], null );
+		$compare = is_array( $stored ) ? $stored : array();
+		unset( $compare['accepted_at'] );
+		return $compare === $record && is_string( $stored['accepted_at'] ?? null ) ? $stored : self::pcov_error( 'pcov_agreement_pending', __( 'The original agreement receipt needs confirmation. Keep this page open.', 'portalcove' ), 409 );
+	}
+
+	/**
+	 * Persists only immutable validated Terms facts before the current scope closes.
+	 *
+	 * @since 0.1.0
+	 * @param array $actor Actual currently issued guest actor.
+	 * @param int   $form_id Current saved form ID.
+	 * @param int   $form_revision Current saved form revision.
+	 * @param array $result Exact completed command result.
+	 * @return array|\WP_Error Accepted receipt or safe refusal.
+	 */
+	private function pcov_record_guest_agreements( array $actor, int $form_id, int $form_revision, array $result ): array|\WP_Error {
+		$record = $this->pcov_guest_agreement_record( $result );
+		$fresh  = $this->pcov_actors->pcov_revalidate( $actor );
+		if ( is_wp_error( $record ) || is_wp_error( $fresh ) ) {
+			return is_wp_error( $record ) ? $record : $fresh;
+		}
+		$scope = $fresh['scope'] ?? null;
+		if ( 0 !== get_current_user_id() || 'guest' !== ( $actor['kind'] ?? null ) || ( $actor['key'] ?? null ) !== $record['actor_key'] || ( $actor['authority_id'] ?? null ) !== $record['guest_scope_id'] || $form_id !== $record['form_id'] || $form_revision !== $record['form_revision'] || ! is_array( $scope ) || 'open' !== $scope['state'] || $scope['id'] !== $record['guest_scope_id'] || $scope['form_id'] !== $form_id || $scope['form_revision'] !== $form_revision || $scope['draft_id'] !== $record['resource']['id'] ) {
+			return self::pcov_error( 'pcov_agreement_context', __( 'This agreement does not belong to your current guest submission.', 'portalcove' ), 403 );
+		}
+		if ( array() === $record['agreements'] ) {
+			return array( 'recorded' => false );
+		}
+		$key    = 'pcov_agreement_' . $record['operation_id'];
+		$stored = get_option( $key, null );
+		if ( null !== $stored ) {
+			return $this->pcov_read_guest_agreements( $result );
+		}
+		$accepted                = $record;
+		$accepted['accepted_at'] = gmdate( 'Y-m-d\TH:i:s\Z' );
+		add_option( $key, $accepted, '', false );
+		$stored = $this->pcov_read_guest_agreements( $result );
+		if ( ! is_wp_error( $stored ) ) {
+			return $stored;
+		}
+		return new \WP_Error(
+			'pcov_agreement_storage',
+			__( 'Your submission was saved, but its agreement receipt needs confirmation. Retry without closing this page.', 'portalcove' ),
+			array(
+				'status'       => 503,
+				'retryable'    => true,
+				'operation_id' => $record['operation_id'],
+			)
+		);
+	}
+
+	/**
+	 * Verifies the exact completed immutable source and its current native provenance.
+	 *
+	 * @since 0.1.0
+	 * @param array $result Actual completed command result.
+	 * @return array|\WP_Error Canonical nonsecret receipt facts without an acceptance time.
+	 */
+	private function pcov_guest_agreement_record( array $result ): array|\WP_Error {
+		$facts = $result['data']['guest_agreement'] ?? null;
+		$keys  = array( 'version', 'actor_key', 'scope_id', 'form_id', 'form_revision', 'operation_id', 'resource', 'agreements' );
+		if ( null === $this->pcov_operations || ! is_array( $facts ) || array_diff( array_keys( $facts ), $keys ) || array_diff( $keys, array_keys( $facts ) ) || 1 !== $facts['version'] || ! is_int( $facts['scope_id'] ) || 1 > $facts['scope_id'] || 'g:' . $facts['scope_id'] !== $facts['actor_key'] || ! is_int( $facts['form_id'] ) || 1 > $facts['form_id'] || ! is_int( $facts['form_revision'] ) || 1 > $facts['form_revision'] || ! is_string( $facts['operation_id'] ) || 1 !== preg_match( '/^[A-Za-z0-9_-]{16,64}$/D', $facts['operation_id'] ) || ( $result['operation_id'] ?? null ) !== $facts['operation_id'] || ( $result['data']['form_id'] ?? null ) !== $facts['form_id'] || ! is_array( $facts['resource'] ) || ( $result['resource'] ?? null ) !== $facts['resource'] || 'post' !== ( $facts['resource']['kind'] ?? null ) || ! is_int( $facts['resource']['id'] ?? null ) || 1 > $facts['resource']['id'] || ! is_array( $facts['agreements'] ) || ! array_is_list( $facts['agreements'] ) || ! in_array( $result['effect'] ?? null, array( 'created', 'updated', 'pending' ), true ) ) {
+			return self::pcov_error( 'pcov_agreement_context', __( 'The guest agreement source could not be confirmed.', 'portalcove' ), 403 );
+		}
+		$receipt = $this->pcov_operations->pcov_read_operation( $facts['operation_id'] );
+		if ( is_wp_error( $receipt ) || ! is_array( $receipt ) || 'completed' !== $receipt['state'] || ( $receipt['result'] ?? null ) !== $result || ( $receipt['resource'] ?? null ) !== $facts['resource'] ) {
+			return self::pcov_error( 'pcov_agreement_pending', __( 'The original submission must be confirmed before its agreement can be recorded.', 'portalcove' ), 409 );
+		}
+		$form = $this->pcov_forms->pcov_load( $facts['form_id'], $facts['form_revision'] );
+		if ( is_wp_error( $form ) ) {
+			return $form;
+		}
+		$post = get_post( $facts['resource']['id'] );
+		if ( 'enabled' !== $form['status'] || true !== ( $form['workflow']['guest_enabled'] ?? false ) || 'post' !== $form['target']['kind'] || ! $post instanceof \WP_Post || $post->post_type !== $form['target']['type'] || ( $form['workflow']['owner_user_id'] ?? null ) !== (int) $post->post_author || (int) get_post_meta( $post->ID, '_pcov_guest_scope_id', true ) !== $facts['scope_id'] || (int) get_post_meta( $post->ID, '_pcov_form_id', true ) !== $facts['form_id'] || (int) get_post_meta( $post->ID, '_pcov_guest_form_revision', true ) !== $facts['form_revision'] || '1' !== get_post_meta( $post->ID, '_pcov_accepted', true ) ) {
+			return self::pcov_error( 'pcov_agreement_context', __( 'The agreement does not match this guest submission.', 'portalcove' ), 403 );
+		}
+		$compiled = ( new Pcov_FormSchema() )->pcov_compile( $form['schema'] );
+		if ( is_wp_error( $compiled ) ) {
+			return $compiled;
+		}
+		$seen = array();
+		foreach ( $facts['agreements'] as $agreement ) {
+			$agreement_keys = array( 'field_id', 'path', 'terms_revision', 'text_digest', 'link_url' );
+			$field          = is_array( $agreement ) && is_string( $agreement['field_id'] ?? null ) ? ( $compiled['fields'][ $agreement['field_id'] ] ?? null ) : null;
+			if ( ! is_array( $agreement ) || array_diff( array_keys( $agreement ), $agreement_keys ) || array_diff( $agreement_keys, array_keys( $agreement ) ) || ! is_array( $field ) || 'terms' !== $field['type'] || true !== $field['required'] || $field['hidden'] || $field['read_only'] || ! is_string( $agreement['path'] ) || strlen( $agreement['path'] ) > 4096 || 1 !== preg_match( '~^/values/f_[a-z][a-z0-9_]{0,58}(?:/[0-9]{1,5}/values/f_[a-z][a-z0-9_]{0,58})*$~D', $agreement['path'] ) || isset( $seen[ $agreement['path'] ] ) || $agreement['terms_revision'] !== $field['options']['terms']['revision'] || hash( 'sha256', $field['options']['terms']['text'] ) !== $agreement['text_digest'] || $agreement['link_url'] !== $field['options']['terms']['link_url'] ) {
+				return self::pcov_error( 'pcov_agreement_changed', __( 'The original terms could not be matched to this submission.', 'portalcove' ), 409 );
+			}
+			$seen[ $agreement['path'] ] = true;
+		}
+		return array(
+			'operation_id'   => $facts['operation_id'],
+			'actor_key'      => $facts['actor_key'],
+			'user_id'        => null,
+			'guest_scope_id' => $facts['scope_id'],
+			'form_id'        => $facts['form_id'],
+			'form_revision'  => $facts['form_revision'],
+			'resource'       => $facts['resource'],
+			'agreements'     => $facts['agreements'],
+		);
+	}
 
 	/**
 	 * Rechecks current original-action permission and conditional agreement scope.

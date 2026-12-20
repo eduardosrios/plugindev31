@@ -189,9 +189,9 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 		if ( is_wp_error( $form ) ) {
 			return $form;
 		}
-		$context['form'] = $form;
-		$context['form'] = $form;
-		$current         = $this->pcov_target( $target, $form );
+		$context['form']          = $form;
+		$context['field_context'] = $context['field_context'] ?? 'post_edit';
+		$current                  = $this->pcov_target( $target, $form );
 		if ( is_wp_error( $current ) || null === $current['id'] ) {
 			return is_wp_error( $current ) ? $current : $this->pcov_error( 'pcov_content_missing', __( 'The content could not be found.', 'portalcove' ), 404 );
 		}
@@ -199,8 +199,11 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 		if ( is_wp_error( $decision ) ) {
 			return $decision;
 		}
-		$post   = get_post( $current['id'] );
-		$values = ( new Pcov_ContentBindings() )->pcov_read( $post, $form, $decision['allowed_fields'] ?? array() );
+		$post = get_post( $current['id'] );
+		if ( ! $this->pcov_forms instanceof Pcov_WordPressFormService ) {
+			return $this->pcov_error( 'pcov_content_read_unavailable', __( 'This form cannot be read yet.', 'portalcove' ), 503 );
+		}
+		$values = $this->pcov_forms->pcov_read_post_values( $actor, $form, $current, $context );
 		if ( is_wp_error( $values ) ) {
 			return $values;
 		}
@@ -241,7 +244,16 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 		if ( is_wp_error( $current ) ) {
 			return $current;
 		}
-		$mode   = $context['mode'] ?? 'final';
+		$mode          = $context['mode'] ?? 'final';
+		$inline_fields = isset( $context['inline_field_id'] ) ? array( $context['inline_field_id'] ) : array();
+		foreach ( $form['schema']['fields'] as $field ) {
+			if ( isset( $context['inline_field_id'] ) && ( ( 'terms' === $field['type'] && $field['required'] ) || in_array( $field['type'], array( 'captcha', 'math_captcha' ), true ) ) ) {
+				$inline_fields[] = $field['id'];
+			}
+		}
+		if ( isset( $context['inline_field_id'] ) && ( ! is_string( $context['inline_field_id'] ) || 'final' !== $mode || 'user' !== ( $actor['kind'] ?? null ) || null === $current['id'] || ! is_array( $input['values'] ?? null ) || ! is_array( $input['clear_fields'] ?? null ) || array_diff( array_keys( $input['values'] ), $inline_fields ) || array_diff( $input['clear_fields'], $inline_fields ) ) ) {
+			return $this->pcov_error( 'pcov_inline_fields', __( 'Open the full form to edit these fields.', 'portalcove' ), 403 );
+		}
 		$intent = $this->pcov_submission_intent( $actor, $form, $current, $target, $input, $context );
 		if ( is_wp_error( $intent ) ) {
 			return $intent;
@@ -250,7 +262,10 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 		if ( null !== $recovered ) {
 			return $recovered;
 		}
-		$patch = $this->pcov_forms->pcov_validate( $actor, $form, $current, $input, $mode );
+		if ( isset( $context['inline_field_id'] ) && ! $this->pcov_forms instanceof Pcov_WordPressFormService ) {
+			return $this->pcov_error( 'pcov_inline_unavailable', __( 'Open the full form to edit this field.', 'portalcove' ), 503 );
+		}
+		$patch = isset( $context['inline_field_id'] ) ? $this->pcov_forms->pcov_validate_inline( $actor, $form, $current, $input, $context['inline_field_id'] ) : $this->pcov_forms->pcov_validate( $actor, $form, $current, $input, $mode );
 		if ( is_wp_error( $patch ) ) {
 			return $patch;
 		}
@@ -283,7 +298,7 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 		) {
 			return $this->pcov_error( 'pcov_form_input', __( 'The submitted form data is invalid.', 'portalcove' ), 422 );
 		}
-		$operation = null === $original['id'] ? 'pcov_content_create' : 'pcov_content_edit';
+		$operation = 'guest' === ( $actor['kind'] ?? null ) && 'draft' === $mode ? 'pcov_guest_save_draft' : ( null === $original['id'] ? 'pcov_content_create' : 'pcov_content_edit' );
 		$decision  = $this->pcov_policy->pcov_decide( $actor, $operation, $current, $context );
 		if ( is_wp_error( $decision ) ) {
 			return $decision;
@@ -311,7 +326,7 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 		if ( false === $json || strlen( $json ) > 2097152 ) {
 			return $this->pcov_error( 'pcov_form_input', __( 'The submitted form data is invalid.', 'portalcove' ), 422 );
 		}
-		return array(
+		$intent = array(
 			'form_id'             => $form['form_id'],
 			'form_revision'       => $form['revision'],
 			'mode'                => $mode,
@@ -319,6 +334,10 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 			'allowed_fields'      => $fields,
 			'request_digest'      => hash_hmac( 'sha256', $json, wp_salt( 'nonce' ) ),
 		);
+		if ( isset( $context['inline_field_id'] ) ) {
+			$intent['inline_field_id'] = $context['inline_field_id'];
+		}
+		return $intent;
 	}
 
 	/**
@@ -369,7 +388,7 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 		if ( is_wp_error( $existing ) || null === $existing ) {
 			return $existing;
 		}
-		$context['operation'] = null === $original['id'] ? 'pcov_content_create' : 'pcov_content_edit';
+		$context['operation'] = 'guest' === ( $actor['kind'] ?? null ) && 'draft' === ( $context['mode'] ?? 'final' ) ? 'pcov_guest_save_draft' : ( null === $original['id'] ? 'pcov_content_create' : 'pcov_content_edit' );
 		$receipt              = $this->pcov_operations->pcov_claim_operation( $actor, $context, $original, $intent );
 		if ( is_wp_error( $receipt ) ) {
 			return $receipt;
@@ -439,8 +458,8 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 			return $current;
 		}
 		$context['form'] = $trusted;
-		$operation       = null === $current['id'] ? 'pcov_content_create' : 'pcov_content_edit';
 		$mode            = $context['mode'] ?? 'final';
+		$operation       = 'guest' === ( $actor['kind'] ?? null ) && 'draft' === $mode ? 'pcov_guest_save_draft' : ( null === $current['id'] ? 'pcov_content_create' : 'pcov_content_edit' );
 		if ( ! in_array( $mode, array( 'draft', 'final' ), true ) ) {
 			return $this->pcov_error( 'pcov_invalid_mode', __( 'Choose a valid submission action.', 'portalcove' ), 422 );
 		}
@@ -450,6 +469,9 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 		}
 		if ( ! isset( $patch['values'], $patch['present_fields'], $patch['clear_fields'] ) || ! is_array( $patch['values'] ) || ! is_array( $patch['present_fields'] ) || ! is_array( $patch['clear_fields'] ) || ! array_is_list( $patch['present_fields'] ) || ! array_is_list( $patch['clear_fields'] ) || array_diff( array_keys( $patch['values'] ), $patch['present_fields'] ) || array_diff( $patch['clear_fields'], $patch['present_fields'] ) ) {
 			return $this->pcov_error( 'pcov_internal_patch', __( 'The validated content change is invalid.', 'portalcove' ), 422 );
+		}
+		if ( isset( $context['inline_field_id'] ) && ( array_diff( array_keys( $patch['values'] ), array( $context['inline_field_id'] ) ) || array_diff( $patch['clear_fields'], array( $context['inline_field_id'] ) ) ) ) {
+			return $this->pcov_error( 'pcov_inline_fields', __( 'Open the full form to edit these fields.', 'portalcove' ), 403 );
 		}
 		$validated     = $patch;
 		$new_row_paths = array_values( array_unique( array_merge( $new_row_paths ?? array(), $this->pcov_row_paths( $trusted, $validated['values'], $current ) ) ) );
@@ -831,6 +853,16 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 				);
 				return $recheck;
 			}
+			$guest_agreements = null;
+			if ( 'guest' === ( $actor['kind'] ?? null ) && 'final' === $workflow['mode'] ) {
+				$guest_agreements = $this->pcov_guest_agreements( $form['schema']['fields'], $patch['values'], $recheck['allowed_fields'] ?? array() );
+				if ( ! is_wp_error( $guest_agreements ) && strlen( (string) wp_json_encode( $guest_agreements ) ) > 49152 ) {
+					$guest_agreements = $this->pcov_error( 'pcov_agreement_size', __( 'This form agreement record is too large. Contact the site owner.', 'portalcove' ), 422 );
+				}
+				if ( is_wp_error( $guest_agreements ) ) {
+					return $this->pcov_prewrite_failure( $receipt, $guest_agreements );
+				}
+			}
 			if ( $workflow['required_buckets'] ) {
 				$reservation = $this->pcov_usage->pcov_reserve( $actor, $target, $workflow['required_buckets'], $context );
 				if ( is_wp_error( $reservation ) ) {
@@ -861,7 +893,11 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 					'_pcov_operation_id' => $receipt['operation_id'],
 					'_pcov_form_id'      => $form['form_id'],
 				);
-				$post_id               = wp_insert_post( wp_slash( $native ), true );
+				if ( 'guest' === ( $actor['kind'] ?? null ) ) {
+					$native['meta_input']['_pcov_guest_scope_id']      = $actor['authority_id'];
+					$native['meta_input']['_pcov_guest_form_revision'] = $form['revision'];
+				}
+				$post_id = wp_insert_post( wp_slash( $native ), true );
 			} else {
 				$native['ID'] = $target['id'];
 				$post_id      = wp_update_post( wp_slash( $native ), true );
@@ -1065,7 +1101,7 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 					return $this->pcov_uncertain( $receipt, $resource );
 				}
 			}
-			$result    = array(
+			$result = array(
 				'operation_id' => $receipt['operation_id'],
 				'effect'       => null === $target['id'] ? 'created' : 'updated',
 				'resource'     => $resource,
@@ -1077,6 +1113,18 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 				),
 				'warnings'     => array(),
 			);
+			if ( is_array( $guest_agreements ) ) {
+				$result['data']['guest_agreement'] = array(
+					'version'       => 1,
+					'actor_key'     => $actor['key'],
+					'scope_id'      => $actor['authority_id'],
+					'form_id'       => $form['form_id'],
+					'form_revision' => $form['revision'],
+					'operation_id'  => $receipt['operation_id'],
+					'resource'      => $resource,
+					'agreements'    => $guest_agreements,
+				);
+			}
 			$completed = $this->pcov_operations->pcov_complete_operation( $receipt['operation_id'], $receipt['revision'], $result );
 			if ( is_wp_error( $completed ) ) {
 				return $this->pcov_uncertain( $receipt, $resource );
@@ -1101,6 +1149,49 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 				delete_option( $lock_key );
 			}
 		}
+	}
+
+	/**
+	 * Captures only selected required Terms from the actual final validated patch.
+	 *
+	 * @since 0.1.0
+	 * @param array  $fields Current saved field definitions.
+	 * @param array  $values Actual C09 validated values, never raw browser declarations.
+	 * @param array  $allowed Fresh policy-approved field IDs.
+	 * @param string $path Stable nested row path.
+	 * @return array|\WP_Error Nonsecret immutable agreement facts or a changed-field refusal.
+	 */
+	private function pcov_guest_agreements( array $fields, array $values, array $allowed, string $path = '' ): array|\WP_Error {
+		$records = array();
+		foreach ( $fields as $field ) {
+			$id = $field['id'];
+			if ( ! array_key_exists( $id, $values ) ) {
+				continue;
+			}
+			if ( 'terms' === $field['type'] && true === $field['required'] ) {
+				if ( true !== $values[ $id ] || ! in_array( $id, $allowed, true ) || $field['hidden'] || $field['read_only'] ) {
+					return $this->pcov_error( 'pcov_agreement_changed', __( 'The required terms changed. Reload before confirming them.', 'portalcove' ), 409 );
+				}
+				$options   = $field['options']['terms'];
+				$records[] = array(
+					'field_id'       => $id,
+					'path'           => $path . '/values/' . $id,
+					'terms_revision' => $options['revision'],
+					'text_digest'    => hash( 'sha256', $options['text'] ),
+					'link_url'       => $options['link_url'],
+				);
+			} elseif ( in_array( $field['type'], array( 'repeat', 'table' ), true ) && is_array( $values[ $id ] ) ) {
+				$options = $field['options'][ $field['type'] ];
+				foreach ( $values[ $id ] as $index => $row ) {
+					$nested = $this->pcov_guest_agreements( $options[ 'repeat' === $field['type'] ? 'children' : 'columns' ], $row['values'] ?? array(), $allowed, $path . '/values/' . $id . '/' . $index );
+					if ( is_wp_error( $nested ) ) {
+						return $nested;
+					}
+					$records = array_merge( $records, $nested );
+				}
+			}
+		}
+		return $records;
 	}
 
 	/**
@@ -1186,6 +1277,13 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 		$user_id = $actor['user_id'] ?? null;
 		if ( 'guest' === ( $actor['kind'] ?? null ) ) {
 			$user_id = $form['workflow']['owner_user_id'] ?? null;
+			if ( isset( $native['post_author'] ) && $native['post_author'] !== $user_id ) {
+				return $this->pcov_error( 'pcov_author_denied', __( 'This author cannot be assigned here.', 'portalcove' ), 403 );
+			}
+			$native['post_author'] = $user_id;
+			if ( null === $target['id'] && 'draft' === $workflow['status'] && empty( $native['post_title'] ) && empty( $native['post_content'] ) && empty( $native['post_excerpt'] ) ) {
+				$native['post_title'] = __( 'Guest draft', 'portalcove' );
+			}
 		}
 		if ( ! is_int( $user_id ) || 1 > $user_id || ! $type || ! get_userdata( $user_id ) ) {
 			return $this->pcov_error( 'pcov_actor_denied', __( 'This content action is not available.', 'portalcove' ), 403 );
@@ -1606,6 +1704,16 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 	 * @return mixed Nonsecret value preserving existing row IDs and order.
 	 */
 	private function pcov_row_intent( array $field, mixed $value, string $path, array $new_paths ): mixed {
+		if ( 'qr' === $field['type'] && is_array( $value ) ) {
+			$intent = $value;
+			unset( $intent['password'] );
+			if ( 'wifi' === ( $value['type'] ?? null ) && array_key_exists( 'password', $value ) ) {
+				// Bind a secret change with the same keyed commitment used for original submissions.
+				$canonical                = $this->pcov_submission_value( $value );
+				$intent['request_digest'] = hash_hmac( 'sha256', (string) wp_json_encode( $canonical, JSON_PRESERVE_ZERO_FRACTION ), wp_salt( 'nonce' ) );
+			}
+			return $intent;
+		}
 		if ( in_array( $field['type'], array( 'rich_text', 'teeny' ), true ) && is_string( $value ) && null !== $this->pcov_assets ) {
 			$helper  = new Pcov_RichMedia( $this->pcov_assets, $this->pcov_forms, $this->pcov_policy );
 			$markers = $helper->pcov_parse( $value );
@@ -1636,7 +1744,7 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 			}
 			foreach ( $children as $child ) {
 				if ( array_key_exists( $child['id'], $row['values'] ) ) {
-					if ( in_array( $child['type'], array( 'password', 'captcha', 'math_captcha', 'qr' ), true ) ) {
+					if ( in_array( $child['type'], array( 'password', 'captcha', 'math_captcha' ), true ) ) {
 						unset( $row['values'][ $child['id'] ] );
 					} else {
 						$row['values'][ $child['id'] ] = $this->pcov_row_intent( $child, $row['values'][ $child['id'] ], $row_path . '.' . $child['id'], $new_paths );
@@ -1662,7 +1770,7 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 	private function pcov_intent( array $form, array $patch, array $workflow, array $context, array $new_row_paths = array() ): array {
 		$values = array();
 		foreach ( $form['schema']['fields'] ?? array() as $field ) {
-			if ( ! array_key_exists( $field['id'], $patch['values'] ?? array() ) || in_array( $field['type'], array( 'password', 'captcha', 'math_captcha', 'qr' ), true ) || 'post_password' === $field['binding']['key'] ) {
+			if ( ! array_key_exists( $field['id'], $patch['values'] ?? array() ) || in_array( $field['type'], array( 'password', 'captcha', 'math_captcha' ), true ) || 'post_password' === $field['binding']['key'] ) {
 				continue;
 			}
 			$values[ $field['id'] ] = $this->pcov_row_intent( $field, $patch['values'][ $field['id'] ], $field['id'], $new_row_paths );

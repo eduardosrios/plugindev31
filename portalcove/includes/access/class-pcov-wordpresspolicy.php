@@ -136,7 +136,10 @@ final class Pcov_WordPressPolicy implements Pcov_Policy {
 				return $this->pcov_deny();
 			}
 		}
-		$rule       = $this->pcov_intersect_rules( $rule, null === $form ? array() : ( $form['workflow']['access'] ?? array() ) );
+		$rule = $this->pcov_intersect_rules( $rule, null === $form ? array() : ( $form['workflow']['access'] ?? array() ) );
+		if ( in_array( $operation, array( 'pcov_directory_list', 'pcov_directory_read' ), true ) ) {
+			return $this->pcov_directory( $actor, $operation, $target, $context, $rule );
+		}
 		$dashboard  = null;
 		$is_manager = 'user' === $actor['kind'] && user_can( $actor['user_id'], 'pcov_manage' ) && user_can( $actor['user_id'], 'manage_options' );
 		if ( 'pcov_definition_read' === $operation && 'definition' === $target['kind'] && 'dashboard' === ( $target['type'] ?? null ) && ( ! $is_manager || isset( $context['panel_id'] ) || true === ( $context['portal'] ?? false ) ) ) {
@@ -161,7 +164,27 @@ final class Pcov_WordPressPolicy implements Pcov_Policy {
 		}
 		if ( 'pcov_settings_save' === $operation && 'appearance' === ( $target['type'] ?? null ) && true === ( $context['master'] ?? false ) && ! $this->pcov_owner( $actor, $settings ) ) {
 			return $this->pcov_deny(); }
-		if ( 'provider' === $actor['kind'] ) {
+		$public_fields = null;
+		if ( 'pcov_content_read' === $operation && 'content_display' === ( $context['field_context'] ?? null ) && true === ( $context['public_output'] ?? false ) ) {
+			$display = null === $this->pcov_resources || null === $form ? null : call_user_func(
+				$this->pcov_resources,
+				$operation,
+				$target,
+				$actor,
+				array(
+					'public_output' => true,
+					'form'          => $form,
+					'rule'          => $rule,
+				)
+			);
+			if ( is_wp_error( $display ) ) {
+				return $display;
+			}
+			if ( ! is_array( $display ) || ! is_array( $display['field_ids'] ?? null ) || ! array_is_list( $display['field_ids'] ) ) {
+				return $this->pcov_deny();
+			}
+			$public_fields = $display['field_ids'];
+		} elseif ( 'provider' === $actor['kind'] ) {
 			if ( 'pcov_billing_apply_event' !== $operation || 'order' !== $target['kind'] || ( $target['id'] ?? null ) !== ( $facts['event']['order_id'] ?? null ) ) {
 				return $this->pcov_deny();
 			}
@@ -230,18 +253,30 @@ final class Pcov_WordPressPolicy implements Pcov_Policy {
 			}
 		}
 		$field_contexts = array(
+			'pcov_guest_save_draft' => null === ( $target['id'] ?? null ) ? 'post_create' : 'post_edit',
+			'pcov_guest_submit'     => null === ( $target['id'] ?? null ) ? 'post_create' : 'post_edit',
 			'pcov_content_create'   => 'post_create',
 			'pcov_content_edit'     => 'post_edit',
+			'pcov_profile_read'     => 'profile_edit',
 			'pcov_profile_edit'     => 'profile_edit',
+			'pcov_user_create'      => 'registration',
+			'pcov_user_export'      => 'delegated_user_edit',
 			'pcov_user_edit'        => 'delegated_user_edit',
 			'pcov_account_register' => 'registration',
 			'pcov_term_create'      => 'term_create',
 			'pcov_term_edit'        => 'term_edit',
 		);
 		$field_context  = $field_contexts[ $operation ] ?? ( $context['field_context'] ?? ( $form['workflow']['field_context'] ?? null ) );
-		$fields         = null === $form ? array() : ( is_string( $field_context ) ? $this->pcov_fields( $actor, $form['schema']['fields'] ?? array(), $field_context ) : array() );
+		$native_profile = $context['native_profile'] ?? null;
+		if ( is_int( $native_profile ) && $native_profile > 0 && is_string( $context['native_profile_nonce'] ?? null ) && 'user' === $actor['kind'] && user_can( $actor['user_id'], 'edit_user', $native_profile ) && wp_verify_nonce( $context['native_profile_nonce'], 'update-user_' . $native_profile ) && ( 'asset' === $target['kind'] || ( 'user' === $target['kind'] && ( $target['id'] ?? null ) === $native_profile ) || ( 'post' === $target['kind'] && 'attachment' === ( $target['type'] ?? null ) && 'user' === ( $form['target']['kind'] ?? null ) ) ) ) {
+			$field_context = 'backend_profile';
+		}
+		$fields = null === $form ? array() : ( is_string( $field_context ) ? $this->pcov_fields( $actor, $form['schema']['fields'] ?? array(), $field_context ) : array() );
 		if ( is_wp_error( $fields ) ) {
 			return $fields;
+		}
+		if ( null !== $public_fields ) {
+			$fields = array_values( array_intersect( $fields, $public_fields ) );
 		}
 		if ( isset( $context['field_ids'] ) ) {
 			$fields = array_values( array_intersect( $fields, $context['field_ids'] ) );
@@ -259,6 +294,11 @@ final class Pcov_WordPressPolicy implements Pcov_Policy {
 		$scope = $this->pcov_build_scope( $actor, $operation, $scope_target, $this->pcov_intersect_rules( $rule, $native_rule ), $fields );
 		if ( is_wp_error( $scope ) ) {
 			return $scope;
+		}
+		if ( null !== $public_fields ) {
+			$scope['mode']          = 'ids';
+			$scope['subject_ids']   = array( $target['id'] );
+			$scope['predicate_key'] = 'pcov_content_read';
 		}
 		if ( null !== $dashboard && ! $is_manager ) {
 			$scope['mode']          = 'ids';
@@ -412,6 +452,7 @@ final class Pcov_WordPressPolicy implements Pcov_Policy {
 			}
 			$map = array(
 				'pcov_user_list'        => 'list_users',
+				'pcov_user_export'      => 'list_users',
 				'pcov_user_create'      => 'create_users',
 				'pcov_user_edit'        => 'edit_user',
 				'pcov_account_register' => 'create_users',
@@ -489,40 +530,65 @@ final class Pcov_WordPressPolicy implements Pcov_Policy {
 		$workflow = $form['workflow'];
 		if ( 'guest' === $actor['kind'] ) {
 			$scope = $facts['scope'];
-			if ( in_array( $operation, array( 'pcov_guest_submit', 'pcov_submission_submit', 'pcov_content_create', 'pcov_asset_promote' ), true ) && ! in_array( $scope['verification_state'] ?? null, array( 'verified', 'not_required' ), true ) ) {
-				return $this->pcov_deny(); }
-			if ( $scope['form_id'] !== $form['form_id'] || $scope['form_revision'] !== $form['revision'] || true !== ( $workflow['guest_enabled'] ?? false ) ) {
+			if ( $scope['form_id'] !== $form['form_id'] || $scope['form_revision'] !== $form['revision'] || true !== ( $workflow['guest_enabled'] ?? false ) || 'post' !== ( $form['target']['kind'] ?? null ) || ( $workflow['owner_user_id'] ?? null ) !== $scope['owner_user_id'] ) {
 				return $this->pcov_deny();
 			}
-			if ( null !== ( $target['id'] ?? null ) ) {
-				if ( 'asset' === $target['kind'] ) {
-					$asset = null === $this->pcov_resources ? null : call_user_func( $this->pcov_resources, $operation, $target, $actor );
-					if ( is_wp_error( $asset ) ) {
-						return $asset;
-					}
-					if ( ! is_array( $asset ) || ( $asset['guest_scope_id'] ?? null ) !== $scope['id'] || ( $asset['form_id'] ?? null ) !== $form['form_id'] || ( $asset['form_revision'] ?? null ) !== $form['revision'] || ! in_array( $operation, $asset['allowed_operations'] ?? array(), true ) ) {
-						return $this->pcov_deny();
-					}
-					$binding = $this->pcov_resource_binding( $asset, $target );
-					if ( is_wp_error( $binding ) ) {
-						return $binding; }
-				} elseif ( 'submission' !== $target['kind'] || ( $scope['draft_id'] ?? null ) !== $target['id'] ) {
+			$allowed = array( 'pcov_guest_save_draft', 'pcov_guest_submit', 'pcov_submission_save_draft', 'pcov_submission_submit', 'pcov_content_create', 'pcov_content_edit', 'pcov_content_read', 'pcov_asset_begin', 'pcov_asset_write_chunk', 'pcov_asset_complete', 'pcov_asset_read', 'pcov_asset_resolve', 'pcov_asset_bind', 'pcov_asset_remove', 'pcov_asset_promote' );
+			if ( ! in_array( $operation, $allowed, true ) ) {
+				return $this->pcov_deny();
+			}
+			if ( in_array( $operation, array( 'pcov_guest_submit', 'pcov_submission_submit', 'pcov_content_create', 'pcov_content_edit', 'pcov_asset_promote' ), true ) && ! in_array( $scope['verification_state'] ?? null, array( 'verified', 'not_required' ), true ) ) {
+				return $this->pcov_deny();
+			}
+			$owner = $scope['owner_user_id'];
+			$type  = get_post_type_object( $form['target']['type'] ?? '' );
+			if ( ! is_int( $owner ) || ! get_userdata( $owner ) || ! $type || str_starts_with( $type->name, 'pcov_' ) || ! user_can( $owner, $type->cap->create_posts ) ) {
+				return $this->pcov_deny();
+			}
+			if ( 'post' === $target['kind'] ) {
+				if ( ( $target['type'] ?? null ) !== $type->name || ( $scope['draft_id'] ?? null ) !== ( $target['id'] ?? null ) ) {
 					return $this->pcov_deny();
 				}
-			}
-			if ( ! in_array( $operation, array( 'pcov_guest_save_draft', 'pcov_guest_submit', 'pcov_submission_save_draft', 'pcov_submission_submit', 'pcov_content_create', 'pcov_asset_begin', 'pcov_asset_write_chunk', 'pcov_asset_complete', 'pcov_asset_resolve', 'pcov_asset_bind', 'pcov_asset_remove', 'pcov_asset_promote' ), true ) ) {
+				if ( null !== ( $target['id'] ?? null ) ) {
+					$post      = get_post( $target['id'] );
+					$protected = null === $this->pcov_protected ? null : call_user_func( $this->pcov_protected );
+					if ( is_wp_error( $protected ) ) {
+						return $protected;
+					}
+					if ( ! is_array( $protected ) ) {
+						return $this->pcov_deny( 'pcov_dependency_unavailable', 503 );
+					}
+					if ( ! $post instanceof \WP_Post || $post->post_type !== $type->name || (int) $post->post_author !== $owner || ! in_array( $post->post_status, array( 'draft', 'pending', 'auto-draft' ), true ) || in_array( $post->ID, $protected, true ) || (int) get_post_meta( $post->ID, '_pcov_guest_scope_id', true ) !== $scope['id'] || (int) get_post_meta( $post->ID, '_pcov_form_id', true ) !== $form['form_id'] || (int) get_post_meta( $post->ID, '_pcov_guest_form_revision', true ) !== $form['revision'] || ! user_can( $owner, 'edit_post', $post->ID ) ) {
+						return $this->pcov_deny();
+					}
+					$revision = $this->pcov_definitions->pcov_object_revision( 'post', $post->ID );
+					if ( is_wp_error( $revision ) ) {
+						return $revision;
+					}
+					if ( ( $target['revision'] ?? null ) !== $revision ) {
+						return $this->pcov_deny( 'pcov_revision_conflict', 409 );
+					}
+				} elseif ( null !== ( $target['revision'] ?? null ) || in_array( $operation, array( 'pcov_content_edit', 'pcov_content_read' ), true ) ) {
+					return $this->pcov_deny();
+				}
+			} elseif ( 'asset' === $target['kind'] && ( ( is_int( $target['id'] ?? null ) && $target['id'] > 0 ) || ( null === ( $target['id'] ?? null ) && null === ( $target['revision'] ?? null ) && in_array( $operation, array( 'pcov_asset_begin', 'pcov_asset_resolve' ), true ) ) ) ) {
+				$asset = null === $this->pcov_resources ? null : call_user_func( $this->pcov_resources, $operation, $target, $actor );
+				if ( is_wp_error( $asset ) ) {
+					return $asset;
+				}
+				if ( ! is_array( $asset ) || ( $asset['guest_scope_id'] ?? null ) !== $scope['id'] || ( $asset['form_id'] ?? null ) !== $form['form_id'] || ( $asset['form_revision'] ?? null ) !== $form['revision'] || ! in_array( $operation, $asset['allowed_operations'] ?? array(), true ) ) {
+					return $this->pcov_deny();
+				}
+				$binding = $this->pcov_resource_binding( $asset, $target );
+				if ( is_wp_error( $binding ) ) {
+					return $binding;
+				}
+			} else {
 				return $this->pcov_deny();
 			}
-			if ( 'pcov_content_create' === $operation && ( 'post' !== $target['kind'] || null !== ( $target['id'] ?? null ) || ! is_int( $workflow['owner_user_id'] ?? null ) || ! get_userdata( $workflow['owner_user_id'] ) || ( $target['type'] ?? null ) !== ( $form['target']['type'] ?? null ) ) ) {
+			if ( 'pcov_asset_promote' === $operation && ! user_can( $owner, 'upload_files' ) ) {
 				return $this->pcov_deny();
 			}
-			if ( 'pcov_content_create' === $operation ) {
-				$type_object = get_post_type_object( $target['type'] );
-				if ( ! $type_object || str_starts_with( $target['type'], 'pcov_' ) || ! user_can( $workflow['owner_user_id'], $type_object->cap->create_posts ) ) {
-					return $this->pcov_deny(); }
-			}
-			if ( 'pcov_asset_promote' === $operation && ( ! is_int( $workflow['owner_user_id'] ?? null ) || ! user_can( $workflow['owner_user_id'], 'upload_files' ) ) ) {
-				return $this->pcov_deny(); }
 			return true;
 		}
 		if ( 'pcov_account_register' === $operation && true === ( $workflow['registration_enabled'] ?? false ) && 'user' === $target['kind'] && null === ( $target['id'] ?? null ) ) {
@@ -746,6 +812,66 @@ final class Pcov_WordPressPolicy implements Pcov_Policy {
 	private function pcov_owner( array $actor, array $settings ): bool {
 		return 'user' === $actor['kind'] && in_array( $actor['user_id'], $settings['owner_user_ids'] ?? array(), true ) && user_can( $actor['user_id'], 'manage_options' ) && user_can( $actor['user_id'], 'pcov_manage' );
 	}
+	/**
+	 * Authorizes only the owning directory service current saved public resource facts.
+	 *
+	 * @since 0.1.0
+	 * @param array  $actor Actual resolver-issued viewer.
+	 * @param string $operation Exact registered directory read operation.
+	 * @param array  $target Exact native user target or collection.
+	 * @param array  $context Trusted coordinator directory identity only.
+	 * @param array  $rule Current operation restrictions.
+	 * @return array|\WP_Error Finite current directory decision.
+	 */
+	private function pcov_directory( array $actor, string $operation, array $target, array $context, array $rule ): array|\WP_Error {
+		$id = $context['directory_id'] ?? null;
+		if ( ! is_int( $id ) || $id < 1 || ! in_array( $actor['kind'], array( 'user', 'public' ), true ) || ( 'public' === $actor['kind'] && 'directory' !== $actor['purpose'] ) || 'user' !== $target['kind'] || 'user' !== ( $target['type'] ?? null ) || null === $this->pcov_resources || ( 'pcov_directory_list' === $operation && null !== ( $target['id'] ?? null ) ) || ( 'pcov_directory_read' === $operation && ( ! is_int( $target['id'] ?? null ) || $target['id'] < 1 ) ) ) {
+			return $this->pcov_deny( 'pcov_not_found', 404 );
+		}
+		$resource = call_user_func( $this->pcov_resources, $operation, $target, $actor, array( 'directory_id' => $id ) );
+		if ( is_wp_error( $resource ) ) {
+			return $resource;
+		}
+		if ( ! is_array( $resource ) || ( $resource['directory_id'] ?? null ) !== $id || ! is_int( $resource['revision'] ?? null ) || $resource['revision'] < 1 || ( $resource['user_id'] ?? null ) !== ( $target['id'] ?? null ) || ! is_int( $resource['form_revision'] ?? null ) || $resource['form_revision'] < 1 || ! is_array( $resource['allowed_fields'] ?? null ) || ! is_array( $resource['access'] ?? null ) || ( 'public' === $actor['kind'] && true !== ( $resource['public_read'] ?? false ) ) || ( 'pcov_directory_read' === $operation && true !== ( $resource['listed'] ?? false ) ) ) {
+			return $this->pcov_deny( 'pcov_not_found', 404 );
+		}
+		$check = $this->pcov_rule( $actor, $resource['access'] );
+		if ( is_wp_error( $check ) ) {
+			return $check;
+		}
+		$fields = $resource['allowed_fields'];
+		if ( isset( $rule['allowed_fields'] ) ) {
+			$fields = array_values( array_intersect( $fields, $rule['allowed_fields'] ) );
+		}
+		if ( isset( $rule['target_user_ids'] ) && null !== $target['id'] && ! in_array( $target['id'], $rule['target_user_ids'], true ) ) {
+			return $this->pcov_deny( 'pcov_not_found', 404 );
+		}
+		if ( null !== $target['id'] && null !== ( $target['revision'] ?? null ) ) {
+			$revision = $this->pcov_definitions->pcov_object_revision( 'user', $target['id'] );
+			if ( is_wp_error( $revision ) || $revision !== $target['revision'] ) {
+				return is_wp_error( $revision ) ? $revision : $this->pcov_deny( 'pcov_revision_conflict', 409 );
+			}
+		}
+		return array(
+			'operation'           => $operation,
+			'actor_key'           => $actor['key'],
+			'target'              => $target,
+			'form_revision'       => $resource['form_revision'],
+			'allowed_fields'      => $fields,
+			'allowed_transitions' => array(),
+			'scope'               => array(
+				'resource_kind' => 'user',
+				'resource_type' => 'user',
+				'mode'          => null === $target['id'] && ! isset( $rule['target_user_ids'] ) ? 'policy' : 'ids',
+				'subject_ids'   => null === $target['id'] ? ( $rule['target_user_ids'] ?? array() ) : array( $target['id'] ),
+				'excluded_ids'  => array(),
+				'field_ids'     => $fields,
+				'states'        => array(),
+				'predicate_key' => 'pcov_directory_selected',
+			),
+		);
+	}
+
 	/**
 	 * Return a safe error without object or entitlement disclosure.
 	 *

@@ -65,6 +65,15 @@ final class Pcov_Context {
 				$result[ $name ] = $query[ $key ];
 			}
 		}
+		if ( array_key_exists( 'pcov_content_edit', $query ) || array_key_exists( 'pcov_content_form', $query ) ) {
+			$form = Pcov_ContentModule::pcov_id( $query['pcov_content_form'] ?? null );
+			$post = '0' === ( $query['pcov_content_edit'] ?? null ) || 0 === ( $query['pcov_content_edit'] ?? null ) ? 0 : Pcov_ContentModule::pcov_id( $query['pcov_content_edit'] ?? null );
+			if ( is_wp_error( $form ) || is_wp_error( $post ) ) {
+				return $this->pcov_error();
+			}
+			$result['content_form'] = $form;
+			$result['content_edit'] = $post;
+		}
 		return $result;
 	}
 	/**
@@ -79,14 +88,14 @@ final class Pcov_Context {
 		if ( ! self::pcov_local_url( $base ) || ! is_string( $context['panel'] ?? null ) ) {
 			return $this->pcov_error(); }
 		$query = array();
-		foreach ( array( 'panel', 'record', 'paged', 'orderby', 'order' ) as $key ) {
+		foreach ( array( 'panel', 'record', 'paged', 'orderby', 'order', 'content_form', 'content_edit' ) as $key ) {
 			if ( array_key_exists( $key, $context ) && null !== $context[ $key ] ) {
 				$query[ 'pcov_' . $key ] = $context[ $key ]; }
 		}
 		$check = $this->pcov_parse( $query );
 		if ( is_wp_error( $check ) ) {
 			return $check; }
-		return add_query_arg( $query, remove_query_arg( array( 'pcov_panel', 'pcov_record', 'pcov_paged', 'pcov_orderby', 'pcov_order' ), $base ) );
+		return add_query_arg( $query, remove_query_arg( array( 'pcov_panel', 'pcov_record', 'pcov_paged', 'pcov_orderby', 'pcov_order', 'pcov_content_form', 'pcov_content_edit' ), $base ) );
 	}
 	/**
 	 * Accepts only absolute HTTP URLs at the actual site origin, without credentials.

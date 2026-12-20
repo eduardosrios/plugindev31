@@ -480,7 +480,7 @@ final class Pcov_Profile {
 	private function pcov_read_field( array $actor, array $form, array $target, array $field, \WP_User $user, array $context ): array|\WP_Error {
 		$kind = $field['binding']['kind'];
 		$key  = $field['binding']['key'];
-		if ( in_array( $field['type'], array( 'media', 'file', 'image', 'audio', 'video', 'avatar', 'profile_photo', 'cover_photo', 'signature' ), true ) || 'adapter' === $kind ) {
+		if ( in_array( $field['type'], array( 'media', 'file', 'image', 'audio', 'video', 'avatar', 'profile_photo', 'cover_photo', 'signature' ), true ) || ( 'user_meta' === $kind && in_array( $field['type'], array( 'rich_text', 'teeny' ), true ) && true === ( $field['options'][ $field['type'] ]['media_controls'] ?? false ) ) || 'adapter' === $kind ) {
 			$adapter = 'adapter' === $kind ? $this->pcov_binding : $this->pcov_assets;
 			if ( null === $adapter ) {
 				return self::pcov_error( 'pcov_profile_adapter_unavailable', 503 );
@@ -550,7 +550,7 @@ final class Pcov_Profile {
 				'clear' => $clear,
 				'value' => $value,
 			);
-			if ( in_array( $field['type'], array( 'media', 'file', 'image', 'audio', 'video', 'avatar', 'profile_photo', 'cover_photo', 'signature' ), true ) ) {
+			if ( in_array( $field['type'], array( 'media', 'file', 'image', 'audio', 'video', 'avatar', 'profile_photo', 'cover_photo', 'signature' ), true ) || ( 'user_meta' === $kind && in_array( $field['type'], array( 'rich_text', 'teeny' ), true ) && true === ( $field['options'][ $field['type'] ]['media_controls'] ?? false ) ) ) {
 				$plan['assets'][ $id ] = $entry;
 				continue;
 			}if ( 'adapter' === $kind ) {
@@ -635,10 +635,25 @@ final class Pcov_Profile {
 	 */
 	private function pcov_apply( array $actor, array $form, array $target, #[\SensitiveParameter] array $patch, array $context, bool $delegated, bool $backend = false ): array|\WP_Error {
 		$operation = $delegated ? 'pcov_user_edit' : 'pcov_profile_edit';
-		$decision  = $this->pcov_authorize( $actor, $operation, $target, $context, null, true );
-		if ( is_wp_error( $decision ) ) {
-			return $decision;
-		}if ( ! is_int( $target['id'] ?? null ) || $target['id'] < 1 ) {
+		$current   = $this->pcov_actors->pcov_current_user();
+		if ( is_wp_error( $current ) ) {
+			return $current;
+		}
+		if ( 'user' !== ( $actor['kind'] ?? null ) || ( $current['key'] ?? null ) !== ( $actor['key'] ?? null ) ||
+			( $current['user_id'] ?? null ) !== ( $actor['user_id'] ?? null ) || ! is_int( $actor['user_id'] ?? null ) ||
+			get_current_user_id() !== $actor['user_id'] || 'user' !== ( $target['kind'] ?? null ) || 'user' !== ( $target['type'] ?? null ) ||
+			( $context['target_id'] ?? null ) !== ( $target['id'] ?? null ) || ( $context['operation'] ?? null ) !== $operation ||
+			( $context['expected_revision'] ?? null ) !== ( $target['revision'] ?? null ) ||
+			( $context['form_id'] ?? null ) !== ( $form['form_id'] ?? null ) ||
+			( $context['form_revision'] ?? null ) !== ( $form['revision'] ?? null ) ||
+			! is_string( $context['operation_id'] ?? null ) || ! preg_match( '/^[A-Za-z0-9_-]{16,64}$/D', $context['operation_id'] ) ) {
+			return self::pcov_error();
+		}
+		$guard = ( $this->pcov_guard )( $actor, $operation, $context );
+		if ( true !== $guard ) {
+			return is_wp_error( $guard ) ? $guard : self::pcov_error();
+		}
+		if ( ! is_int( $target['id'] ?? null ) || $target['id'] < 1 ) {
 			return self::pcov_error();
 		}$invoked = false;
 		$result   = ( $this->pcov_lock )(
@@ -670,12 +685,41 @@ final class Pcov_Profile {
 					if ( is_wp_error( $mapped ) || $mapped['form_id'] !== $current_form['form_id'] || $mapped['revision'] !== $current_form['revision'] || ( $delegated && ( ! user_can( $actor['user_id'], 'edit_user', $target['id'] ) || ( isset( $context['assigned_role'] ) && ! user_can( $actor['user_id'], 'promote_user', $target['id'] ) ) ) ) ) {
 						return self::pcov_error();
 					}
-					$current_decision = $this->pcov_authorize( $actor, $operation, $target, $context, $current_form, true );
+					// The original target and immutable intent stay unchanged when binding the completed source.
+					$bound = $this->pcov_operations->pcov_claim_operation( $actor, $context, $target, $intent );
+					if ( is_wp_error( $bound ) ) {
+						return $bound;
+					}
+					if ( 'completed' !== ( $bound['state'] ?? null ) || ! is_array( $bound['result'] ?? null ) ||
+						( $bound['result']['operation_id'] ?? null ) !== $context['operation_id'] ||
+						'user' !== ( $bound['result']['resource']['kind'] ?? null ) ||
+						( $bound['result']['resource']['id'] ?? null ) !== $target['id'] ) {
+						return self::pcov_error( 'pcov_profile_unresolved', 503 );
+					}
+					$current_revision = $this->pcov_definitions->pcov_object_revision( 'user', $target['id'] );
+					if ( is_wp_error( $current_revision ) ) {
+						return $current_revision;
+					}
+					// This distinct authority probe never replaces the original command target or receipt intent.
+					$authority_target                       = $target;
+					$authority_target['revision']           = $current_revision;
+					$authority_context                      = $context;
+					$authority_context['expected_revision'] = $current_revision;
+					$current_decision                       = $this->pcov_authorize( $actor, $operation, $authority_target, $authority_context, $current_form );
 					if ( is_wp_error( $current_decision ) ) {
 						return $current_decision;
-					}$bound = $this->pcov_operations->pcov_claim_operation( $actor, $context, $target, $intent );
-					return is_wp_error( $bound ) ? $bound : ( is_array( $bound['result'] ?? null ) ? $bound['result'] : self::pcov_error( 'pcov_profile_unresolved', 503 ) );
-				}$read = $this->pcov_read( $actor, $target, $context, $delegated, '', $backend );
+					}
+					$requested_fields = array_unique( array_merge( array_keys( $patch['values'] ?? array() ), $patch['clear_fields'] ?? array() ) );
+					if ( array_diff( $requested_fields, $current_decision['allowed_fields'] ) ) {
+						return self::pcov_error();
+					}
+					return $bound['result'];
+				}
+				$decision = $this->pcov_authorize( $actor, $operation, $target, $context, null, true );
+				if ( is_wp_error( $decision ) ) {
+					return $decision;
+				}
+				$read = $this->pcov_read( $actor, $target, $context, $delegated, '', $backend );
 				if ( is_wp_error( $read ) ) {
 					return $read;
 				}if ( ( $form['form_id'] ?? null ) !== $read['form_id'] || ( $form['revision'] ?? null ) !== $read['form_revision'] ) {

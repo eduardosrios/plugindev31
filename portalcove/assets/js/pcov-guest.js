@@ -25,7 +25,16 @@
 			var sent = false;
 			var actualForm = root.closest('form');
 			var payload = {ticket: action.ticket};
+			if (key === 'open') { var remember = root.querySelector('[data-pcov-guest-remember]'); payload.remember = !!(remember && remember.checked); }
 			window.Promise.resolve().then(function () {
+				if (key !== 'request_verification') { return; }
+				if (!actualForm || typeof actualForm.pcovGuestProgress !== 'function' || typeof action.ticket_url !== 'string') { throw new Error(translate('Keep this form open and reload before requesting verification.', 'portalcove')); }
+				return actualForm.pcovGuestProgress().then(function () {
+					var ticketUrl = new URL(action.ticket_url, window.location.href);
+					if (ticketUrl.origin !== window.location.origin || ticketUrl.username || ticketUrl.password) { throw new Error(translate('The guest session could not be confirmed.', 'portalcove')); }
+					return fetch(ticketUrl.href, {credentials: 'same-origin', headers: {'X-WP-Nonce': action.nonce}}).then(function (response) { if (!response.ok) { throw new Error(translate('Reload this form before requesting verification.', 'portalcove')); } return response.json(); }).then(function (ticket) { if (!ticket || typeof ticket.ticket !== 'string' || typeof ticket.nonce !== 'string') { throw new Error(translate('The guest session could not be confirmed.', 'portalcove')); } payload.ticket = ticket.ticket; action.nonce = ticket.nonce; });
+				});
+			}).then(function () {
 				if (action.challenge_required !== true) { return; }
 				if (key !== 'open' || !actualForm || !window.pcovChallenge) { throw new Error(translate('Verification is unavailable. Reload the form before continuing.', 'portalcove')); }
 				var holder = actualForm.querySelector('[data-pcov-challenge]');
@@ -43,6 +52,7 @@
 						throw new Error(translate('This guest action could not be completed. Reload the form before trying again.', 'portalcove'));
 					}
 					if (!body || ['open', 'pending', 'verified'].indexOf(body.state) === -1 || typeof body.message !== 'string' || body.message.length > 1000 || Object.prototype.hasOwnProperty.call(body, 'raw_handle')) { throw new Error(translate('The guest session response could not be confirmed. Reload the form.', 'portalcove')); }
+					if (key === 'open' && actualForm && actualForm.matches('form[data-pcov-guest-entry]')) { window.location.reload(); return; }
 					root.dataset.state = body.state;
 					status.textContent = body.message;
 					root.dispatchEvent(new CustomEvent('pcov:guest-updated', {bubbles: true, detail: {state: body.state}}));
@@ -58,7 +68,8 @@
 			});
 		});
 	}
-	function pcovMountAll() { document.querySelectorAll('[data-pcov-guest]').forEach(pcovMount); }
+	function pcovMountAll(container) { var parent = container && container.querySelectorAll ? container : document; if (parent.matches && parent.matches('[data-pcov-guest]')) { pcovMount(parent); } parent.querySelectorAll('[data-pcov-guest]').forEach(pcovMount); }
+	window.pcovGuest = {mount: pcovMountAll};
 	if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', pcovMountAll); } else { pcovMountAll(); }
 	document.addEventListener('pcov:mounted', pcovMountAll);
 }());

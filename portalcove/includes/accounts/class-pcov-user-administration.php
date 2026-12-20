@@ -155,15 +155,16 @@ final class Pcov_User_Administration {
 				}$decision = $this->pcov_profiles->pcov_authorize( $actor, 'pcov_user_create', $target, $context, $loaded, true );
 				if ( is_wp_error( $decision ) || ! user_can( $actor['user_id'], 'create_users' ) ) {
 					return is_wp_error( $decision ) ? $decision : Pcov_Profile::pcov_error();}
-				$validated = $this->pcov_forms->pcov_validate(
+				if ( ! $this->pcov_forms instanceof Pcov_WordPressFormService ) {
+					return Pcov_Profile::pcov_error( 'pcov_profile_compiler_unavailable', 503 ); }
+				$validated = $this->pcov_forms->pcov_validate_user_create(
 					$actor,
 					$loaded,
 					$target,
 					array(
 						'values'       => $patch['values'] ?? array(),
 						'clear_fields' => $patch['clear_fields'] ?? array(),
-					),
-					'final'
+					)
 				);
 				if ( is_wp_error( $validated ) ) {
 					return $validated;
@@ -242,8 +243,11 @@ final class Pcov_User_Administration {
 				$revision = $this->pcov_definitions->pcov_bump_object_revision( 'user', $created );
 				if ( is_wp_error( $revision ) ) {
 					return Pcov_Profile::pcov_error( 'pcov_profile_unresolved', 503 );
-				}$out = Pcov_Profile::pcov_result( $context, $created, $revision, 'user_created' );
-				$done = $this->pcov_operations->pcov_complete_operation( $context['operation_id'], $checkpoint['revision'], $out );
+				}$out   = Pcov_Profile::pcov_result( $context, $created, $revision, 'user_created' );
+				$latest = $this->pcov_operations->pcov_read_operation( $context['operation_id'] );
+				if ( is_wp_error( $latest ) || ! is_array( $latest ) || 'claimed' !== $latest['state'] || $latest['operation_id'] !== $context['operation_id'] || $latest['revision'] < $checkpoint['revision'] ) {
+					return Pcov_Profile::pcov_error( 'pcov_profile_unresolved', 503 ); }
+				$done = $this->pcov_operations->pcov_complete_operation( $context['operation_id'], $latest['revision'], $out );
 				return is_wp_error( $done ) ? Pcov_Profile::pcov_error( 'pcov_profile_unresolved', 503 ) : $out;
 			}
 		);

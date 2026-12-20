@@ -139,18 +139,209 @@ final class Pcov_WordPressFormService implements Pcov_FormService {
 		);
 	}
 
+
 	/**
-	 * Builds an internal authorized patch with explicit omission and clear semantics.
+	 * Reads current permitted post values using the native typed baseline reader.
+	 *
+	 * No submitted validation, defaults, verification answers or agreement baseline
+	 * is collected. Omitted metadata stays omitted, and native scalar conversion
+	 * follows the same baseline rules used by actual writes.
 	 *
 	 * @since 0.1.0
-	 * @param array  $actor Actor issued by the shared resolver.
-	 * @param array  $form Trusted form identity; saved schema is reloaded.
-	 * @param array  $target Exact object/type/revision target.
-	 * @param array  $input Typed values and explicit clear IDs.
-	 * @param string $mode Draft or final.
-	 * @return array|\WP_Error Internal validated patch or safe field/policy failure.
+	 * @param array $actor Current resolver-issued actor.
+	 * @param array $form Current saved post form identity.
+	 * @param array $target Actual current post and native revision.
+	 * @param array $context Trusted read field context.
+	 * @return array|\WP_Error Current permitted nonsecret field values.
+	 */
+	public function pcov_read_post_values( array $actor, array $form, array $target, array $context = array() ): array|\WP_Error {
+		$loaded = $this->pcov_load( $form['form_id'], $form['revision'] );
+		if ( is_wp_error( $loaded ) ) {
+			return $loaded;
+		}
+		if ( 'enabled' !== $loaded['status'] || 'post' !== $loaded['target']['kind'] || 'post' !== ( $target['kind'] ?? null ) || ( $target['type'] ?? null ) !== $loaded['target']['type'] || ! is_int( $target['id'] ?? null ) || $target['id'] < 1 || ! is_int( $target['revision'] ?? null ) ) {
+			return Pcov_FormErrors::pcov_error( 'pcov_form_target', __( 'This form cannot read that item.', 'portalcove' ), 403 );
+		}
+		$native = get_post( $target['id'] );
+		if ( ! $native instanceof \WP_Post || $native->post_type !== $loaded['target']['type'] ) {
+			return Pcov_FormErrors::pcov_error( 'pcov_form_target', __( 'This form cannot read that item.', 'portalcove' ), 403 );
+		}
+		$compiled = $this->pcov_schema->pcov_compile( $loaded['schema'] );
+		if ( is_wp_error( $compiled ) ) {
+			return $compiled;
+		}
+		$field_context = $context['field_context'] ?? 'post_edit';
+		if ( ! is_string( $field_context ) ) {
+			return Pcov_FormErrors::pcov_field( 'configuration' );
+		}
+		$decision = $this->pcov_policy->pcov_decide(
+			$actor,
+			'pcov_content_read',
+			$target,
+			array(
+				'form'          => $loaded,
+				'field_context' => $field_context,
+				'public_output' => true === ( $context['public_output'] ?? false ),
+				'field_ids'     => $context['field_ids'] ?? array_keys( $compiled['fields'] ),
+			)
+		);
+		if ( is_wp_error( $decision ) ) {
+			return $decision;
+		}
+		$allowed = array();
+		foreach ( $compiled['fields'] as $id => $field ) {
+			if ( in_array( $id, $decision['allowed_fields'], true ) && Pcov_Applicability::pcov_visible( $field, $actor, $field_context ) && ! Pcov_FieldTypes::pcov_secret( $field ) && 'terms' !== $field['type'] && ! in_array( $field['binding']['key'], array( 'post_password', 'user_pass' ), true ) ) {
+				$allowed[] = $id;
+			}
+		}
+		$values = $this->pcov_baseline( $actor, $loaded, $target, $compiled, $allowed );
+		if ( is_wp_error( $values ) ) {
+			return $values;
+		}
+		foreach ( $values as $id => $value ) {
+			$read = $this->pcov_read_nonsecret( $compiled['fields'][ $id ], $value, $allowed );
+			if ( is_wp_error( $read ) ) {
+				return $read;
+			}
+			$values[ $id ] = $read;
+		}
+		return $values;
+	}
+
+	/**
+	 * Removes nested unpermitted fields and QR credentials from a read DTO.
+	 *
+	 * @since 0.1.0
+	 * @param array    $field Current compiled field.
+	 * @param mixed    $value Actual stored typed value, preserving false and zero.
+	 * @param string[] $allowed Current visible nonsecret field IDs.
+	 * @return mixed Current nonsecret value without a fabricated replacement.
+	 */
+	private function pcov_read_nonsecret( array $field, mixed $value, array $allowed ): mixed {
+		if ( 'qr' === $field['type'] && is_array( $value ) && 'wifi' === ( $value['type'] ?? null ) ) {
+			unset( $value['password'] );
+		}
+		if ( ! in_array( $field['type'], array( 'repeat', 'table' ), true ) ) {
+			return $value;
+		}
+		if ( ! is_array( $value ) || ! array_is_list( $value ) ) {
+			return Pcov_FormErrors::pcov_error( 'pcov_baseline_invalid', __( 'A saved form value could not be read.', 'portalcove' ), 503 );
+		}
+		$children = $field['options'][ $field['type'] ][ 'repeat' === $field['type'] ? 'children' : 'columns' ];
+		foreach ( $value as $index => $row ) {
+			if ( ! is_array( $row ) || ! is_array( $row['values'] ?? null ) ) {
+				return Pcov_FormErrors::pcov_error( 'pcov_baseline_invalid', __( 'A saved form value could not be read.', 'portalcove' ), 503 );
+			}
+			$read = array();
+			foreach ( $children as $child ) {
+				if ( in_array( $child['id'], $allowed, true ) && array_key_exists( $child['id'], $row['values'] ) ) {
+					$child_value = $this->pcov_read_nonsecret( $child, $row['values'][ $child['id'] ], $allowed );
+					if ( is_wp_error( $child_value ) ) {
+						return $child_value;
+					}
+					$read[ $child['id'] ] = $child_value;
+				}
+			}
+			$value[ $index ] = array(
+				'row_id' => $row['row_id'] ?? null,
+				'values' => $read,
+			);
+		}
+		return $value;
+	}
+
+	/**
+	 * Validates ordinary frontend input using the target-derived field context.
+	 *
+	 * @since 0.1.0
+	 * @param array  $actor Current actor.
+	 * @param array  $form Current saved form identity.
+	 * @param array  $target Actual current target.
+	 * @param array  $input Typed values and clear fields.
+	 * @param string $mode Final or draft.
+	 * @return array|\WP_Error Validated frontend patch.
 	 */
 	public function pcov_validate( array $actor, array $form, array $target, array $input, string $mode ): array|\WP_Error {
+		return $this->pcov_validate_context( $actor, $form, $target, $input, $mode, null );
+	}
+
+	/**
+	 * Validates one server-bound inline root while retaining all omitted edit values.
+	 *
+	 * The saved panel coordinator must authorize its configured root before calling.
+	 * This method independently reloads the form, native target and current field policy.
+	 *
+	 * @since 0.1.0
+	 * @param array  $actor Current native member actor.
+	 * @param array  $form Current saved form identity, reloaded below.
+	 * @param array  $target Existing actual native post and current revision.
+	 * @param array  $input Typed selected root values or explicit clear.
+	 * @param string $field_id Server-bound selected root field.
+	 * @return array|\WP_Error Actual selected typed patch or current refusal.
+	 */
+	public function pcov_validate_inline( array $actor, array $form, array $target, array $input, string $field_id ): array|\WP_Error {
+		if ( 'user' !== ( $actor['kind'] ?? null ) || 'post' !== ( $target['kind'] ?? null ) || ! is_int( $target['id'] ?? null ) || $target['id'] < 1 ) {
+			return Pcov_FormErrors::pcov_error( 'pcov_inline_denied', __( 'Open the full form to edit this field.', 'portalcove' ), 403 );
+		}
+		$patch = $this->pcov_validate_context( $actor, $form, $target, $input, 'final', null, null, $field_id );
+		if ( is_wp_error( $patch ) ) {
+			return $patch;
+		}
+		$patch['values']         = array_intersect_key( $patch['values'], array( $field_id => true ) );
+		$patch['clear_fields']   = array_values( array_intersect( $patch['clear_fields'], array( $field_id ) ) );
+		$patch['present_fields'] = array_values( array_unique( array_merge( array_keys( $patch['values'] ), $patch['clear_fields'] ) ) );
+		return $patch;
+	}
+
+	/**
+	 * Validates actual native profile fields after current native nonce and object authority.
+	 *
+	 * @since 0.1.0
+	 * @param array $actor Current server actor.
+	 * @param array $form Current saved user form.
+	 * @param array $target Actual native user target/revision.
+	 * @param array $input Typed backend values and clears.
+	 * @param array $context Native-hook or sealed backend route context.
+	 * @return array|\WP_Error Current backend-profile patch.
+	 */
+	public function pcov_validate_backend( array $actor, array $form, array $target, array $input, array $context ): array|\WP_Error {
+		if ( 'user' !== ( $actor['kind'] ?? null ) || get_current_user_id() !== ( $actor['user_id'] ?? null ) || 'user' !== ( $target['kind'] ?? null ) || 'user' !== ( $target['type'] ?? null ) || ! is_int( $target['id'] ?? null ) || $target['id'] < 1 || ! user_can( $actor['user_id'], 'edit_user', $target['id'] ) || ( $context['native_profile'] ?? null ) !== $target['id'] || ! is_string( $context['native_profile_nonce'] ?? null ) || ! wp_verify_nonce( $context['native_profile_nonce'], 'update-user_' . $target['id'] ) ) {
+			return Pcov_FormErrors::pcov_error( 'pcov_native_profile_forbidden', __( 'Reload the native profile before saving these fields.', 'portalcove' ), 403 );
+		}
+		return $this->pcov_validate_context( $actor, $form, $target, $input, 'final', $context );
+	}
+
+	/**
+	 * Validates an actual delegated native user creation without registration impersonation.
+	 *
+	 * @since 0.1.0
+	 * @param array $actor Current native actor.
+	 * @param array $form Current saved user form.
+	 * @param array $target Exact empty native user target.
+	 * @param array $input Typed input.
+	 * @return array|\WP_Error Fresh validated creation patch.
+	 */
+	public function pcov_validate_user_create( array $actor, array $form, array $target, array $input ): array|\WP_Error {
+		if ( 'user' !== ( $actor['kind'] ?? null ) || get_current_user_id() !== ( $actor['user_id'] ?? null ) || ! user_can( $actor['user_id'], 'create_users' ) || 'user' !== ( $target['kind'] ?? null ) || 'user' !== ( $target['type'] ?? null ) || null !== ( $target['id'] ?? null ) || null !== ( $target['revision'] ?? null ) ) {
+			return Pcov_FormErrors::pcov_field( 'configuration' ); }
+		return $this->pcov_validate_context( $actor, $form, $target, $input, 'final', null, 'pcov_user_create' );
+	}
+
+	/**
+	 * Runs the same saved compiler and typed validator with an internally authorized context.
+	 *
+	 * @since 0.1.0
+	 * @param array       $actor Current actor.
+	 * @param array       $form Current saved form.
+	 * @param array       $target Actual target.
+	 * @param array       $input Typed values/clears.
+	 * @param string      $mode Final or draft.
+	 * @param array|null  $native_context Verified native context, never request-selected.
+	 * @param string|null $native_operation Fixed server-derived delegated creation operation.
+	 * @param string|null $inline_field_id Optional server-bound root for a final-only native post edit.
+	 * @return array|\WP_Error Actual validated patch.
+	 */
+	private function pcov_validate_context( array $actor, array $form, array $target, array $input, string $mode, ?array $native_context, ?string $native_operation = null, ?string $inline_field_id = null ): array|\WP_Error {
 		if ( ! in_array( $mode, array( 'draft', 'final' ), true ) || ! is_int( $form['form_id'] ?? null ) || ! is_int( $form['revision'] ?? null ) || array_diff( array_keys( $input ), array( 'values', 'clear_fields' ) ) || ! is_array( $input['values'] ?? array() ) || ! is_array( $input['clear_fields'] ?? array() ) || ! array_is_list( $input['clear_fields'] ?? array() ) || false === wp_json_encode( $input ) || strlen( wp_json_encode( $input ) ) > 2097152 ) {
 			return Pcov_FormErrors::pcov_error( 'pcov_form_input', __( 'The submitted form data is invalid.', 'portalcove' ) ); }
 		$loaded = $this->pcov_load( $form['form_id'], $form['revision'] );
@@ -164,17 +355,20 @@ final class Pcov_WordPressFormService implements Pcov_FormService {
 		$compiled = $this->pcov_schema->pcov_compile( $form['schema'] );
 		if ( is_wp_error( $compiled ) ) {
 			return $compiled; }
-		$operation = $this->pcov_operation( $actor, $form, $target );
+		$operation = null === $native_operation ? $this->pcov_operation( $actor, $form, $target, $mode ) : $native_operation;
 		if ( is_wp_error( $operation ) ) {
 			return $operation; }
 		$decision = $this->pcov_policy->pcov_decide(
 			$actor,
 			$operation,
 			$target,
-			array(
-				'form'      => $form,
-				'mode'      => $mode,
-				'field_ids' => array_keys( $compiled['fields'] ),
+			array_merge(
+				$native_context ?? array(),
+				array(
+					'form'      => $form,
+					'mode'      => $mode,
+					'field_ids' => array_keys( $compiled['fields'] ),
+				)
 			)
 		);
 		if ( is_wp_error( $decision ) ) {
@@ -188,10 +382,24 @@ final class Pcov_WordPressFormService implements Pcov_FormService {
 			} if ( $revision !== $target['revision'] ) {
 				return Pcov_FormErrors::pcov_error( 'pcov_object_conflict', __( 'This item changed. Reload it before continuing.', 'portalcove' ), 409 ); }
 		}
-		$values  = $input['values'] ?? array();
-		$clears  = $input['clear_fields'] ?? array();
-		$errors  = array();
-		$allowed = array_values( array_intersect( array_keys( $compiled['fields'] ), $decision['allowed_fields'] ) );
+		$values        = $input['values'] ?? array();
+		$clears        = $input['clear_fields'] ?? array();
+		$errors        = array();
+		$allowed       = array_values( array_intersect( array_keys( $compiled['fields'] ), $decision['allowed_fields'] ) );
+		$inline_fields = null === $inline_field_id ? array() : array( $inline_field_id );
+		foreach ( $compiled['roots'] as $root_id ) {
+			$guard = $compiled['fields'][ $root_id ];
+			if ( null !== $inline_field_id && ( ( 'terms' === $guard['type'] && $guard['required'] ) || in_array( $guard['type'], array( 'captcha', 'math_captcha' ), true ) ) ) {
+				$inline_fields[] = $root_id;
+			}
+		}
+		if ( null !== $inline_field_id ) {
+			$field = $compiled['fields'][ $inline_field_id ] ?? null;
+			if ( ! is_array( $field ) || ! in_array( $inline_field_id, $compiled['roots'], true ) || ! in_array( $inline_field_id, $allowed, true ) || $field['read_only'] || $field['hidden'] || in_array( $field['type'], array( 'password', 'captcha', 'math_captcha', 'terms', 'hidden', 'pricing_total' ), true ) || array_diff( array_keys( $values ), $inline_fields ) || array_diff( $clears, $inline_fields ) || ( ! array_key_exists( $inline_field_id, $values ) && ! in_array( $inline_field_id, $clears, true ) ) ) {
+				return Pcov_FormErrors::pcov_error( 'pcov_inline_denied', __( 'Open the full form to edit this field.', 'portalcove' ), 403 );
+			}
+		}
+
 		foreach ( array_merge( array_keys( $values ), $clears ) as $id ) {
 			if ( ! is_string( $id ) || ! in_array( $id, $compiled['roots'], true ) ) {
 				Pcov_FormErrors::pcov_append( $errors, '/values/' . ( is_string( $id ) && 1 === preg_match( '/\Af_[a-z][a-z0-9_]{0,58}\z/D', $id ) ? $id : 'unknown' ), Pcov_FormErrors::pcov_field( 'unknown' ) ); }
@@ -210,7 +418,7 @@ final class Pcov_WordPressFormService implements Pcov_FormService {
 		$patch              = array();
 		$clear_fields       = array();
 		$warnings           = array();
-		$collection_context = Pcov_Applicability::pcov_context( $actor, $target );
+		$collection_context = null === $native_context ? Pcov_Applicability::pcov_context( $actor, $target ) : 'backend_profile';
 		foreach ( $compiled['order'] as $id ) {
 			if ( null !== $compiled['parents'][ $id ] ) {
 				continue;
@@ -246,6 +454,7 @@ final class Pcov_WordPressFormService implements Pcov_FormService {
 					'query'               => $this->pcov_query,
 					'collection_context'  => $collection_context,
 					'baseline_validation' => true,
+					'native_context'      => $native_context ?? array(),
 				);
 				$checked          = 'hidden' === $field['type'] ? $this->pcov_validation->pcov_server_value( $field, $effective[ $id ] ) : $this->pcov_validation->pcov_normalize( $field, $effective[ $id ], $mode, $baseline_context );
 				if ( is_wp_error( $checked ) ) {
@@ -261,6 +470,9 @@ final class Pcov_WordPressFormService implements Pcov_FormService {
 				$effective[ $id ] = $checked;
 			}
 
+			if ( null !== $inline_field_id && ! in_array( $id, $inline_fields, true ) ) {
+				continue;
+			}
 			if ( $clear ) {
 				if ( 'user_core' === $field['binding']['kind'] && 'user_pass' === $field['binding']['key'] ) {
 					Pcov_FormErrors::pcov_append( $errors, '/clear_fields/' . $id, Pcov_FormErrors::pcov_field( 'read_only' ) );
@@ -292,6 +504,7 @@ final class Pcov_WordPressFormService implements Pcov_FormService {
 						'available'          => $available,
 						'query'              => $this->pcov_query,
 						'collection_context' => $collection_context,
+						'native_context'     => $native_context ?? array(),
 					);
 					$checked = 'hidden' === $field['type'] ? $this->pcov_validation->pcov_server_value( $field, $value ) : $this->pcov_validation->pcov_normalize( $field, $value, $mode, $context );
 					if ( is_wp_error( $checked ) ) {
@@ -337,12 +550,16 @@ final class Pcov_WordPressFormService implements Pcov_FormService {
 	 * Selects an allowlisted operation from trusted workflow and object context.
 	 *
 	 * @since 0.1.0
-	 * @param array $actor Trusted actor.
-	 * @param array $form Current saved form.
-	 * @param array $target Exact target.
+	 * @param array  $actor Trusted actor.
+	 * @param array  $form Current saved form.
+	 * @param array  $target Exact target.
+	 * @param string $mode Current validated draft/final mode.
 	 * @return string|\WP_Error Required policy operation or failure.
 	 */
-	private function pcov_operation( array $actor, array $form, array $target ): string|\WP_Error {
+	private function pcov_operation( array $actor, array $form, array $target, string $mode ): string|\WP_Error {
+		if ( 'guest' === ( $actor['kind'] ?? null ) && 'post' === $target['kind'] && 'draft' === $mode ) {
+			return 'pcov_guest_save_draft';
+		}
 		$registered = $form['workflow']['validation_operation'] ?? null;
 		$operations = array( 'pcov_content_create', 'pcov_content_edit', 'pcov_account_register', 'pcov_profile_edit', 'pcov_user_edit', 'pcov_term_create', 'pcov_term_edit', 'pcov_guest_submit' );
 		if ( null !== $registered ) {

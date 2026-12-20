@@ -122,7 +122,7 @@ final class Pcov_WordPressWorkflowRules implements Pcov_WorkflowRules {
 		if ( is_wp_error( $window ) && ! $draft ) {
 			return $window;
 		}
-		if ( ! $creating && in_array( $operation, array( 'pcov_content_edit', 'pcov_content_transition' ), true ) ) {
+		if ( ! $creating && in_array( $operation, array( 'pcov_content_edit', 'pcov_content_transition', 'pcov_guest_save_draft' ), true ) ) {
 			$post = get_post( $target['id'] );
 			if ( ! $post instanceof \WP_Post ) {
 				return $this->pcov_error( 'pcov_content_missing', __( 'The content could not be found.', 'portalcove' ), 404 );

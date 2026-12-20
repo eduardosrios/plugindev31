@@ -28,6 +28,7 @@ final class Pcov_AdminNavigation {
 			'overview'        => __( 'Overview', 'portalcove' ),
 			'dashboards'      => __( 'Dashboards', 'portalcove' ),
 			'forms'           => __( 'Forms', 'portalcove' ),
+			'directories'     => __( 'Directories', 'portalcove' ),
 			'access'          => __( 'Access', 'portalcove' ),
 			'billing'         => __( 'Billing', 'portalcove' ),
 			'notifications'   => __( 'Notifications', 'portalcove' ),
@@ -60,7 +61,7 @@ final class Pcov_AdminNavigation {
 	public static function pcov_url( string $key ): string {
 		if ( 'support' === $key ) {
 			return 'https://codecanyon.net/user/webdesigntrade'; }
-		if ( ! in_array( $key, array( 'overview', 'dashboards', 'forms', 'access', 'billing', 'notifications', 'email-transport', 'delivery', 'settings', 'advanced', 'tools', 'export-import', 'instructions' ), true ) ) {
+		if ( ! in_array( $key, array( 'overview', 'dashboards', 'forms', 'directories', 'access', 'billing', 'notifications', 'email-transport', 'delivery', 'settings', 'advanced', 'tools', 'export-import', 'instructions' ), true ) ) {
 			return ''; }
 		return admin_url( 'admin.php?page=pcov-' . $key );
 	}
