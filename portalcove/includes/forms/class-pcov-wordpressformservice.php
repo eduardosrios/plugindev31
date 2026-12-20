@@ -125,6 +125,9 @@ final class Pcov_WordPressFormService implements Pcov_FormService {
 		$payload = $definition['payload'];
 		if ( ! is_array( $payload['schema'] ?? null ) || ! is_array( $payload['target'] ?? null ) || ! is_string( $payload['target']['kind'] ?? null ) || ! array_key_exists( 'type', $payload['target'] ) || ( null !== $payload['target']['type'] && ! is_string( $payload['target']['type'] ) ) || ! is_array( $payload['workflow'] ?? null ) ) {
 			return Pcov_FormErrors::pcov_field( 'configuration' ); }
+		if ( 'user' === $payload['target']['kind'] && null === $payload['target']['type'] ) {
+			$payload['target']['type'] = 'user';
+		}
 		$compiled = $this->pcov_schema->pcov_compile( $payload['schema'] );
 		if ( is_wp_error( $compiled ) ) {
 			return $compiled; }
@@ -194,7 +197,7 @@ final class Pcov_WordPressFormService implements Pcov_FormService {
 				$allowed[] = $id;
 			}
 		}
-		$values = $this->pcov_baseline( $actor, $loaded, $target, $compiled, $allowed );
+		$values = $this->pcov_baseline( $actor, $loaded, $target, $compiled, $allowed, $context );
 		if ( is_wp_error( $values ) ) {
 			return $values;
 		}
@@ -410,7 +413,7 @@ final class Pcov_WordPressFormService implements Pcov_FormService {
 			return Pcov_FormErrors::pcov_error( 'pcov_form_input', __( 'A field cannot be set and cleared together.', 'portalcove' ) ); }
 		if ( array() !== $errors ) {
 			return Pcov_FormErrors::pcov_error( 'pcov_form_invalid', __( 'Check the highlighted fields.', 'portalcove' ), 422, $errors ); }
-		$baseline = $this->pcov_baseline( $actor, $form, $target, $compiled, $allowed );
+		$baseline = $this->pcov_baseline( $actor, $form, $target, $compiled, $allowed, $native_context ?? array() );
 		if ( is_wp_error( $baseline ) ) {
 			return $baseline; }
 		$effective          = $baseline;
@@ -577,9 +580,10 @@ final class Pcov_WordPressFormService implements Pcov_FormService {
 	 * @param array $target Authorized target.
 	 * @param array $compiled Compiled field maps.
 	 * @param array $allowed Policy-approved field IDs.
+	 * @param array $context Optional trusted service context, default empty.
 	 * @return array|\WP_Error Scoped effective baseline or read failure.
 	 */
-	private function pcov_baseline( array $actor, array $form, array $target, array $compiled, array $allowed ): array|\WP_Error {
+	private function pcov_baseline( array $actor, array $form, array $target, array $compiled, array $allowed, array $context = array() ): array|\WP_Error {
 		$result = array();
 		if ( null === $target['id'] ) {
 			return $result; }
@@ -658,7 +662,7 @@ final class Pcov_WordPressFormService implements Pcov_FormService {
 				$family      = Pcov_FieldTypes::pcov_catalog()[ $field['type'] ];
 				$value       = 'choice_one' === $family ? ( $picked[0] ?? '' ) : $picked;
 				$exists      = true; } elseif ( 'adapter' === $kind ) {
-				$read = apply_filters( 'pcov_field_baseline', null, $binding['adapter'] ?? '', $field, $actor, $form, $target );
+				$read = apply_filters( 'pcov_field_baseline', null, $binding['adapter'] ?? '', $field, $actor, $form, $target, $context );
 				if ( is_wp_error( $read ) ) {
 					return $read;
 				} if ( ! is_array( $read ) || ! is_bool( $read['exists'] ?? null ) || ( $read['exists'] && ! array_key_exists( 'value', $read ) ) ) {

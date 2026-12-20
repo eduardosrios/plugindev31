@@ -90,6 +90,13 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 	 * @var Pcov_ContentIndex|null
 	 */
 	private ?Pcov_ContentIndex $pcov_index;
+	/**
+	 * Fixed selected-field integration dispatcher.
+	 *
+	 * @since 0.1.0
+	 * @var \Closure|null
+	 */
+	private ?\Closure $pcov_binding_adapter;
 
 
 	/**
@@ -105,17 +112,19 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 	 * @param Pcov_UsageService|null    $usage Optional atomic allowance service; limited writes require it.
 	 * @param callable|null             $lifecycle Optional direct lifecycle persistence callback.
 	 * @param Pcov_ContentIndex|null    $index Optional installed indexed content-form relation.
+	 * @param callable|null             $binding_adapter Fixed read/prepare/apply dispatcher for selected integrations.
 	 */
-	public function __construct( Pcov_Policy $policy, Pcov_FormService $forms, Pcov_DefinitionRepository $definitions, Pcov_OperationRepository $operations, Pcov_WorkflowRules $workflow, ?Pcov_AssetService $assets = null, ?Pcov_UsageService $usage = null, ?callable $lifecycle = null, ?Pcov_ContentIndex $index = null ) {
-		$this->pcov_policy      = $policy;
-		$this->pcov_forms       = $forms;
-		$this->pcov_definitions = $definitions;
-		$this->pcov_operations  = $operations;
-		$this->pcov_workflow    = $workflow;
-		$this->pcov_assets      = $assets;
-		$this->pcov_usage       = $usage;
-		$this->pcov_lifecycle   = null === $lifecycle ? null : \Closure::fromCallable( $lifecycle );
-		$this->pcov_index       = $index;
+	public function __construct( Pcov_Policy $policy, Pcov_FormService $forms, Pcov_DefinitionRepository $definitions, Pcov_OperationRepository $operations, Pcov_WorkflowRules $workflow, ?Pcov_AssetService $assets = null, ?Pcov_UsageService $usage = null, ?callable $lifecycle = null, ?Pcov_ContentIndex $index = null, ?callable $binding_adapter = null ) {
+		$this->pcov_policy          = $policy;
+		$this->pcov_forms           = $forms;
+		$this->pcov_definitions     = $definitions;
+		$this->pcov_operations      = $operations;
+		$this->pcov_workflow        = $workflow;
+		$this->pcov_assets          = $assets;
+		$this->pcov_usage           = $usage;
+		$this->pcov_lifecycle       = null === $lifecycle ? null : \Closure::fromCallable( $lifecycle );
+		$this->pcov_index           = $index;
+		$this->pcov_binding_adapter = null === $binding_adapter ? null : \Closure::fromCallable( $binding_adapter );
 	}
 
 	/**
@@ -752,6 +761,7 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 		$plan      += array(
 			'rich'       => array(),
 			'rich_roots' => array(),
+			'bindings'   => array(),
 		);
 		$visibility = get_post_status_object( $workflow['status'] )->public ? 'public' : 'private';
 		if ( 'public' === $visibility && null !== $target['id'] ) {
@@ -853,6 +863,16 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 				);
 				return $recheck;
 			}
+			$binding_prepared = null;
+			if ( $plan['bindings'] ) {
+				if ( null === $this->pcov_binding_adapter ) {
+					return $this->pcov_prewrite_failure( $receipt, $this->pcov_error( 'pcov_adapter_required', __( 'The selected field integration is unavailable.', 'portalcove' ), 503 ) );
+				}
+				$binding_prepared = ( $this->pcov_binding_adapter )( 'prepare', $actor, $form, $target, $plan['bindings'], $context );
+				if ( is_wp_error( $binding_prepared ) || ! is_array( $binding_prepared ) ) {
+					return $this->pcov_prewrite_failure( $receipt, is_wp_error( $binding_prepared ) ? $binding_prepared : $this->pcov_error( 'pcov_adapter_required', __( 'The selected field integration is unavailable.', 'portalcove' ), 503 ) );
+				}
+			}
 			$guest_agreements = null;
 			if ( 'guest' === ( $actor['kind'] ?? null ) && 'final' === $workflow['mode'] ) {
 				$guest_agreements = $this->pcov_guest_agreements( $form['schema']['fields'], $patch['values'], $recheck['allowed_fields'] ?? array() );
@@ -949,6 +969,18 @@ final class Pcov_WordPressContentService implements Pcov_ContentService {
 					if ( false === $result && ! $this->pcov_meta_equal( get_post_meta( $post_id, $key, true ), $change['value'] ) ) {
 						return $this->pcov_uncertain( $receipt, $resource );
 					}
+				}
+			}
+			if ( is_array( $binding_prepared ) ) {
+				$binding_target = array(
+					'kind'     => 'post',
+					'type'     => $target['type'],
+					'id'       => $post_id,
+					'revision' => $this->pcov_definitions->pcov_object_revision( 'post', $post_id ),
+				);
+				$binding_saved  = is_wp_error( $binding_target['revision'] ) ? $binding_target['revision'] : ( $this->pcov_binding_adapter )( 'apply', $actor, $form, $binding_target, $binding_prepared, $context );
+				if ( true !== $binding_saved ) {
+					return $this->pcov_uncertain( $receipt, $resource );
 				}
 			}
 			if ( null !== ( $workflow['post_format'] ?? null ) ) {

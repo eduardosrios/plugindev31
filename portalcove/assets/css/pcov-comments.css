@@ -1,0 +1,126 @@
+/* Native comment moderation within the portal content panel. */
+.pcov-portal .pcov-comments {
+	--pcov-content-blue: #1668e3;
+	--pcov-content-border: #d8e0ec;
+	--pcov-content-muted: #526175;
+	min-width: 0;
+}
+.pcov-portal .pcov-comments [data-pcov-comment-filters] {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+	align-items: end;
+	gap: 14px;
+	padding: 16px;
+	margin-bottom: 20px;
+	border: 1px solid var(--pcov-content-border);
+	border-radius: 8px;
+	background: #f5f8fc;
+}
+.pcov-portal .pcov-comments__field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+.pcov-portal .pcov-comments label {
+	font-size: .875rem;
+	font-weight: 600;
+}
+.pcov-portal .pcov-comments select,
+.pcov-portal .pcov-comments input:not([type="checkbox"]),
+.pcov-portal .pcov-comments textarea {
+	box-sizing: border-box;
+	max-width: 100%;
+	min-height: 40px;
+	padding: 8px 10px;
+	border: 1px solid #b7c5d8;
+	border-radius: 6px;
+	color: #172338;
+	background: #fff;
+	font: inherit;
+}
+.pcov-portal .pcov-comments__field select,
+.pcov-portal .pcov-comments__field input,
+.pcov-portal .pcov-comments textarea {
+	width: 100%;
+}
+.pcov-portal .pcov-comments button {
+	box-sizing: border-box;
+	min-height: 40px;
+	padding: 8px 12px;
+	border: 1px solid var(--pcov-content-border);
+	border-radius: 6px;
+	color: #172338;
+	background: #fff;
+	font: inherit;
+	line-height: 1.4;
+	text-decoration: none;
+}
+.pcov-portal .pcov-comments [data-pcov-comment-filters] button {
+	border-color: var(--pcov-content-blue);
+	color: #fff;
+	background: var(--pcov-content-blue);
+}
+.pcov-portal .pcov-comments [data-pcov-comment-bulk] > label {
+	display: block;
+	margin-bottom: 6px;
+}
+.pcov-portal .pcov-comments [data-pcov-comment-bulk] > p {
+	font-size: .875rem;
+	color: var(--pcov-content-muted);
+}
+.pcov-portal .pcov-comments table {
+	min-width: 780px;
+	table-layout: fixed;
+	line-height: 1.5;
+}
+.pcov-portal .pcov-comments th:first-child { width: 13%; }
+.pcov-portal .pcov-comments th:nth-child(2) { width: 16%; }
+.pcov-portal .pcov-comments th:nth-child(3) { width: 30%; }
+.pcov-portal .pcov-comments th:nth-child(4) { width: 18%; }
+.pcov-portal .pcov-comments th:last-child { width: 23%; }
+.pcov-portal .pcov-comments td {
+	overflow-wrap: anywhere;
+}
+.pcov-portal .pcov-comments caption {
+	padding: 12px;
+	text-align: left;
+}
+.pcov-portal .pcov-comments td button {
+	margin: 6px 4px 0 0;
+	font-size: .8125rem;
+}
+.pcov-portal .pcov-comments nav {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin: 18px 0;
+}
+.pcov-portal .pcov-comments [data-pcov-comment-feedback]:not(:empty) {
+	padding: 12px;
+	border-radius: 6px;
+	background: #edf5ff;
+}
+.pcov-portal .pcov-comments [data-pcov-comment-editor] form {
+	display: grid;
+	gap: 10px;
+	margin-top: 20px;
+	padding: 16px;
+	border: 1px solid var(--pcov-content-border);
+	border-radius: 8px;
+}
+.pcov-portal .pcov-comments :focus-visible {
+	outline: 3px solid #1668e3;
+	outline-offset: 3px;
+}
+@media (max-width: 600px) {
+	.pcov-portal .pcov-comments [data-pcov-comment-filters] {
+		padding: 12px;
+	}
+	.pcov-portal .pcov-comments [data-pcov-comment-bulk] > select,
+	.pcov-portal .pcov-comments [data-pcov-comment-bulk] > button {
+		width: 100%;
+		margin-bottom: 8px;
+	}
+}

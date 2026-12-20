@@ -63,6 +63,18 @@ final class Pcov_Directory {
 	 */
 	private ?\Closure $pcov_plans;
 	/**
+	 * Fixed optional public reader for the selected native profile binding.
+	 *
+	 * @var ?\Closure
+	 */
+	private ?\Closure $pcov_public_binding;
+	/**
+	 * Exact request-private tuple active only during one synchronous native read.
+	 *
+	 * @var ?array
+	 */
+	private ?array $pcov_binding_read = null;
+	/**
 	 * Binds current services without registering hooks or accepting public authority.
 	 *
 	 * @since 0.1.0
@@ -73,15 +85,17 @@ final class Pcov_Directory {
 	 * @param callable                    $admission Callable(WP_User):true|WP_Error; actual current read-only admission.
 	 * @param callable|null               $media Callable(actor,form,target,field,typedValue):array|WP_Error; verified public asset descriptors.
 	 * @param callable|null               $plans Callable(actor,planIDs):bool|WP_Error; actual current entitlement reader.
+	 * @param callable|null               $public_binding Callable(actor,form,target,field,context):array|WP_Error; same native adapter public reader.
 	 */
-	public function __construct( Pcov_DefinitionRepository $definitions, Pcov_WordPressActorResolver $actors, Pcov_FormService $forms, Pcov_Policy $policy, callable $admission, ?callable $media = null, ?callable $plans = null ) {
-		$this->pcov_definitions = $definitions;
-		$this->pcov_actors      = $actors;
-		$this->pcov_forms       = $forms;
-		$this->pcov_policy      = $policy;
-		$this->pcov_admission   = \Closure::fromCallable( $admission );
-		$this->pcov_media       = null === $media ? null : \Closure::fromCallable( $media );
-		$this->pcov_plans       = null === $plans ? null : \Closure::fromCallable( $plans );
+	public function __construct( Pcov_DefinitionRepository $definitions, Pcov_WordPressActorResolver $actors, Pcov_FormService $forms, Pcov_Policy $policy, callable $admission, ?callable $media = null, ?callable $plans = null, ?callable $public_binding = null ) {
+		$this->pcov_definitions    = $definitions;
+		$this->pcov_actors         = $actors;
+		$this->pcov_forms          = $forms;
+		$this->pcov_policy         = $policy;
+		$this->pcov_admission      = \Closure::fromCallable( $admission );
+		$this->pcov_media          = null === $media ? null : \Closure::fromCallable( $media );
+		$this->pcov_plans          = null === $plans ? null : \Closure::fromCallable( $plans );
+		$this->pcov_public_binding = null === $public_binding ? null : \Closure::fromCallable( $public_binding );
 	}
 	/**
 	 * Loads and validates one current saved directory without a new object store.
@@ -564,6 +578,9 @@ final class Pcov_Directory {
 	 * @return mixed Typed public value or explicit unavailable error.
 	 */
 	private function pcov_field_value( array $actor, array $form, array $target, array $field, \WP_User $user, array $config, array $compiled, array $allowed ): mixed {
+		if ( 'adapter' === $field['binding']['kind'] ) {
+			return $this->pcov_public_binding_value( $actor, $form, $target, $field, $config );
+		}
 		$key   = $field['binding']['key'];
 		$value = 'user_core' === $field['binding']['kind'] ? (string) $user->$key : get_user_meta( (int) $user->ID, $key, true );
 		if ( 'checkbox' === $field['type'] ) {
@@ -610,6 +627,83 @@ final class Pcov_Directory {
 		return self::pcov_clean_value( $value, $field['type'] );
 	}
 	/**
+	 * Resolves only one selected public native binding within a synchronous private grant.
+	 *
+	 * @since 0.1.0
+	 * @param array $actor Current viewer.
+	 * @param array $form Exact current saved form.
+	 * @param array $target Actual listed user and revision.
+	 * @param array $field Exact selected public field.
+	 * @param array $config Current saved directory and revision.
+	 * @return mixed Sanitized typed public value or explicit refusal.
+	 */
+	private function pcov_public_binding_value( array $actor, array $form, array $target, array $field, array $config ): mixed {
+		if ( null === $this->pcov_public_binding || null !== $this->pcov_binding_read || ! self::pcov_binding_allowed( $field ) ) {
+			return self::pcov_error( 'pcov_directory_binding_unavailable', 503 );
+		}
+		$context                 = array( 'directory_binding' => new \stdClass() );
+		$this->pcov_binding_read = array(
+			'actor'   => $actor,
+			'form'    => $form,
+			'target'  => $target,
+			'field'   => $field,
+			'config'  => $config,
+			'context' => $context,
+			'checked' => false,
+		);
+		try {
+			$result = ( $this->pcov_public_binding )( $actor, $form, $target, $field, $context );
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+			if ( true !== $this->pcov_binding_read['checked'] || ! is_array( $result ) || array_diff( array_keys( $result ), array( 'exists', 'value' ) ) || ! is_bool( $result['exists'] ?? null ) || ! array_key_exists( 'value', $result ) ) {
+				return self::pcov_error( 'pcov_directory_binding_unavailable', 503 );
+			}
+			return $result['exists'] ? self::pcov_clean_value( $result['value'], $field['type'] ) : null;
+		} finally {
+			$this->pcov_binding_read = null;
+		}
+	}
+	/**
+	 * Rechecks the owning directory without recursively reading another profile.
+	 *
+	 * @since 0.1.0
+	 * @param array $actor Exact issued viewer from the active private tuple.
+	 * @param array $form Exact current form from the active private tuple.
+	 * @param array $target Exact listed user target from the active private tuple.
+	 * @param array $field Exact selected saved field from the active private tuple.
+	 * @param array $context Unserialized request-private object identity.
+	 * @return true|\WP_Error Current allowed public binding or neutral refusal.
+	 */
+	public function pcov_public_binding_guard( array $actor, array $form, array $target, array $field, array $context ): true|\WP_Error {
+		$read = $this->pcov_binding_read;
+		if ( null === $read || $read['checked'] || $read['actor'] !== $actor || $read['form'] !== $form || $read['target'] !== $target || $read['field'] !== $field || $read['context'] !== $context ) {
+			return self::pcov_error( 'pcov_directory_unavailable', 404 );
+		}
+		$config = $this->pcov_config( $read['config']['id'] );
+		if ( is_wp_error( $config ) || $read['config'] !== $config || $this->pcov_definitions->pcov_object_revision( 'user', $target['id'] ) !== $target['revision'] ) {
+			return self::pcov_error( 'pcov_revision_conflict', 409 );
+		}
+		$facts = $this->pcov_policy_facts( $actor, $config['id'], $target['id'] );
+		if ( is_wp_error( $facts ) ) {
+			return $facts;
+		}
+		$loaded = $this->pcov_forms->pcov_load( $config['form_id'], $facts['form_revision'] );
+		if ( is_wp_error( $loaded ) || $loaded !== $form || $facts['revision'] !== $config['revision'] || ! in_array( $field['id'], $facts['allowed_fields'], true ) ) {
+			return self::pcov_error( 'pcov_directory_unavailable', 404 );
+		}
+		$compiled = ( new Pcov_FormSchema() )->pcov_compile( $loaded['schema'] );
+		if ( is_wp_error( $compiled ) || ! in_array( $field['id'], $compiled['roots'], true ) || ( $compiled['fields'][ $field['id'] ] ?? null ) !== $field || ! self::pcov_binding_allowed( $field ) ) {
+			return self::pcov_error( 'pcov_directory_unavailable', 404 );
+		}
+		$decision = $this->pcov_policy->pcov_decide( $actor, 'pcov_directory_read', $target, array( 'directory_id' => $config['id'] ) );
+		if ( is_wp_error( $decision ) || ( $decision['actor_key'] ?? null ) !== $actor['key'] || ( $decision['form_revision'] ?? null ) !== $form['revision'] || ! in_array( $field['id'], $decision['allowed_fields'] ?? array(), true ) ) {
+			return is_wp_error( $decision ) ? $decision : self::pcov_error( 'pcov_directory_unavailable', 404 );
+		}
+		$this->pcov_binding_read['checked'] = true;
+		return true;
+	}
+	/**
 	 * Returns safe scalar and structured values without rendering rich embedded private URLs.
 	 *
 	 * @since 0.1.0
@@ -624,7 +718,7 @@ final class Pcov_Directory {
 		if ( is_int( $value ) || is_float( $value ) || is_bool( $value ) || null === $value ) {
 			return $value;
 		}
-		if ( is_array( $value ) && in_array( $type, array( 'multiselect', 'checkboxes', 'address', 'map' ), true ) ) {
+		if ( is_array( $value ) && in_array( $type, array( 'multiselect', 'checkboxes', 'checkbox_group', 'address', 'map' ), true ) ) {
 			$clean = array();
 			foreach ( array_slice( $value, 0, 100, true ) as $key => $item ) {
 				if ( is_string( $item ) || is_int( $item ) || is_float( $item ) || is_bool( $item ) ) {
@@ -727,6 +821,9 @@ final class Pcov_Directory {
 	 */
 	private static function pcov_binding_allowed( array $field ): bool {
 		$binding = $field['binding'];
+		if ( 'adapter' === $binding['kind'] ) {
+			return 'pcov_buddypress' === ( $binding['adapter'] ?? null ) && is_string( $binding['key'] ) && 1 === preg_match( '/\A[1-9][0-9]{0,14}\z/D', $binding['key'] );
+		}
 		if ( 'user_core' === $binding['kind'] ) {
 			return in_array( $binding['key'], array( 'display_name', 'first_name', 'last_name', 'nickname', 'description', 'user_url', 'user_email' ), true );
 		}

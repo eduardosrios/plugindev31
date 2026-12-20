@@ -27,11 +27,14 @@ if ( null !== $pcov_error ) {
 <div class="pcov-admin__advanced" data-pcov-tabs>
 <div class="pcov-admin__categories" aria-label="<?php esc_attr_e( 'Advanced categories', 'portalcove' ); ?>">
 	<button type="button" id="pcov-tab-privacy-data" class="pcov-admin__category" data-pcov-tab="pcov-panel-privacy-data"><?php esc_html_e( 'Privacy and Data', 'portalcove' ); ?></button>
+	<?php if ( is_callable( $pcov_view['advanced_renderer'] ?? null ) ) : ?>
+	<button type="button" id="pcov-tab-local-integrations" class="pcov-admin__category" data-pcov-tab="pcov-panel-local-integrations"><?php esc_html_e( 'Integrations', 'portalcove' ); ?></button>
+	<?php endif; ?>
 </div>
+<section id="pcov-panel-privacy-data" class="pcov-admin__panel" aria-labelledby="pcov-tab-privacy-data" data-pcov-panel>
 <form method="post" action="<?php echo esc_url( Pcov_AdminNavigation::pcov_url( 'advanced' ) ); ?>" class="pcov-admin__settings-form" data-pcov-settings-form data-unsaved="<?php esc_attr_e( 'Unsaved changes', 'portalcove' ); ?>" data-saving="<?php esc_attr_e( 'Saving settings…', 'portalcove' ); ?>">
 	<?php wp_nonce_field( 'pcov_settings_advanced' ); ?>
 	<input type="hidden" name="pcov_revision" value="<?php echo esc_attr( (string) $pcov_view['revision'] ); ?>">
-	<section id="pcov-panel-privacy-data" class="pcov-admin__panel" aria-labelledby="pcov-tab-privacy-data" data-pcov-panel>
 	<h2><?php esc_html_e( 'Data retention', 'portalcove' ); ?></h2>
 	<p><?php esc_html_e( 'PortalCove retains its configuration and private records when deactivated. Uninstall also retains them unless you explicitly choose removal below.', 'portalcove' ); ?></p>
 	<div class="pcov-admin__field pcov-admin__field--checkbox">
@@ -54,7 +57,12 @@ if ( null !== $pcov_error ) {
 		<p class="pcov-admin__field-error" id="pcov-remove-data-error"><?php echo esc_html( $pcov_field_error ); ?></p><?php endif; ?>
 	</div>
 	</div>
-	</section>
 	<div class="pcov-admin__save-row"><button type="submit" class="button button-primary"><?php esc_html_e( 'Save Advanced Settings', 'portalcove' ); ?></button><p class="pcov-admin__help"><?php esc_html_e( 'Applies to the displayed Advanced options. No data is removed now.', 'portalcove' ); ?></p><p class="pcov-admin__save-status" role="status" aria-live="polite"></p></div>
 </form>
+</section>
+<?php if ( is_callable( $pcov_view['advanced_renderer'] ?? null ) ) : ?>
+<section id="pcov-panel-local-integrations" class="pcov-admin__panel" aria-labelledby="pcov-tab-local-integrations" data-pcov-panel>
+	<?php ( $pcov_view['advanced_renderer'] )( $pcov_view ); ?>
+</section>
+<?php endif; ?>
 </div>

@@ -229,8 +229,12 @@ final class Pcov_Builder {
 		if ( array_diff( array_keys( $payload ), array( 'name', 'alias', 'description', 'target', 'schema', 'workflow', 'workflow_reset' ) ) || ! is_array( $payload['schema'] ?? null ) || ! is_array( $payload['workflow'] ?? null ) || ! is_array( $payload['target'] ?? null ) || ! is_string( $payload['name'] ?? null ) || '' === trim( $payload['name'] ) || mb_strlen( $payload['name'] ) > 255 || ! is_string( $payload['alias'] ?? null ) || 1 !== preg_match( '/^[a-z][a-z0-9_-]{0,63}$/D', $payload['alias'] ) || ! is_string( $payload['description'] ?? '' ) || mb_strlen( $payload['description'] ?? '' ) > 8192 ) {
 			return self::pcov_error( 'pcov_form_configuration', 422 ); }
 		$target = $payload['target'];
-		if ( 2 !== count( $target ) || ! isset( $target['kind'] ) || ! array_key_exists( 'type', $target ) || ! in_array( $target['kind'], array( 'post', 'user', 'term' ), true ) || ( 'post' === $target['kind'] && ( ! is_string( $target['type'] ) || ! post_type_exists( $target['type'] ) || in_array( $target['type'], array( 'attachment', 'revision', 'nav_menu_item' ), true ) || str_starts_with( $target['type'], 'pcov_' ) ) ) || ( 'term' === $target['kind'] && ( ! is_string( $target['type'] ) || ! taxonomy_exists( $target['type'] ) ) ) || ( 'user' === $target['kind'] && null !== $target['type'] ) ) {
+		if ( 2 !== count( $target ) || ! isset( $target['kind'] ) || ! array_key_exists( 'type', $target ) || ! in_array( $target['kind'], array( 'post', 'user', 'term' ), true ) || ( 'post' === $target['kind'] && ( ! is_string( $target['type'] ) || ! post_type_exists( $target['type'] ) || in_array( $target['type'], array( 'attachment', 'revision', 'nav_menu_item' ), true ) || str_starts_with( $target['type'], 'pcov_' ) ) ) || ( 'term' === $target['kind'] && ( ! is_string( $target['type'] ) || ! taxonomy_exists( $target['type'] ) ) ) || ( 'user' === $target['kind'] && ! in_array( $target['type'], array( null, 'user' ), true ) ) ) {
 			return self::pcov_error( 'pcov_form_target', 422 ); }
+		if ( 'user' === $target['kind'] ) {
+			$target['type']    = 'user';
+			$payload['target'] = $target;
+		}
 		$compiled = ( new Pcov_FormSchema() )->pcov_compile( $payload['schema'] );
 		if ( is_wp_error( $compiled ) ) {
 			return $compiled; }

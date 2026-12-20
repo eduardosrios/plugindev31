@@ -321,3 +321,21 @@
         margin-left: 0;
     }
 }
+
+/* Keep original-example descriptions readable beside their explicit action. */
+@media screen and (max-width: 600px) {
+    .pcov-admin .pcov-instructions__starters table {
+        table-layout: fixed;
+    }
+    .pcov-admin .pcov-instructions__starters thead th:first-child {
+        width: 62%;
+    }
+    .pcov-admin .pcov-instructions__starters .button {
+        box-sizing: border-box;
+        max-width: 100%;
+        height: auto;
+        padding: 6px 8px;
+        line-height: 1.5;
+        white-space: normal;
+    }
+}

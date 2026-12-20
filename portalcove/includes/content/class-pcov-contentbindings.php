@@ -37,6 +37,7 @@ final class Pcov_ContentBindings {
 		$plan = array(
 			'native'     => array(),
 			'meta'       => array(),
+			'bindings'   => array(),
 			'taxonomy'   => array(),
 			'assets'     => array(),
 			'rich'       => array(),
@@ -142,6 +143,12 @@ final class Pcov_ContentBindings {
 				$plan['taxonomy'][ $id ] = array(
 					'taxonomy' => $key,
 					'term_ids' => array_values( array_unique( $ids ) ),
+				);
+			} elseif ( 'adapter' === $kind && in_array( $field['binding']['adapter'] ?? null, array( 'pcov_acf', 'pcov_events', 'pcov_yoast' ), true ) ) {
+				$plan['bindings'][ $id ] = array(
+					'field' => $field,
+					'value' => $value,
+					'clear' => $clear,
 				);
 			} else {
 				return new \WP_Error( 'pcov_adapter_required', __( 'This field requires its supported content adapter.', 'portalcove' ), array( 'status' => 503 ) );

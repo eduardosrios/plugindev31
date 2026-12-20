@@ -21,6 +21,54 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Pcov_Application {
 	/**
+	 * Finite owner controls sharing the actual public appearance service.
+	 *
+	 * @since 0.1.0
+	 * @var Pcov_AppearanceSettings
+	 */
+	private Pcov_AppearanceSettings $pcov_appearance_settings;
+
+	/**
+	 * Finite native field integrations under the existing command authority.
+	 *
+	 * @since 0.1.0
+	 * @var Pcov_LocalBindings
+	 */
+	private Pcov_LocalBindings $pcov_local_bindings;
+
+	/**
+	 * Owner controls using the same finite native adapter instances.
+	 *
+	 * @since 0.1.0
+	 * @var Pcov_LocalIntegrationSettings
+	 */
+	private Pcov_LocalIntegrationSettings $pcov_local_settings;
+
+	/**
+	 * Native authenticated transport for selected local field connections.
+	 *
+	 * @since 0.1.0
+	 * @var Pcov_LocalIntegrationRoutes
+	 */
+	private Pcov_LocalIntegrationRoutes $pcov_local_routes;
+
+	/**
+	 * Native comment workflows using the shared current authority.
+	 *
+	 * @since 0.1.0
+	 * @var Pcov_Comments
+	 */
+	private Pcov_Comments $pcov_comments;
+
+	/**
+	 * Actual cookie-bound comment transport.
+	 *
+	 * @since 0.1.0
+	 * @var Pcov_CommentRoutes
+	 */
+	private Pcov_CommentRoutes $pcov_comment_routes;
+
+	/**
 	 * Current finite owner profile mappings.
 	 *
 	 * @var Pcov_ProfileSettings
@@ -176,6 +224,27 @@ final class Pcov_Application {
 	 * @var Pcov_Navigation
 	 */
 	private Pcov_Navigation $pcov_navigation;
+	/**
+	 * Actual owner dashboard editor, using the existing Navigation writer.
+	 *
+	 * @since 0.1.0
+	 * @var Pcov_DashboardAdmin
+	 */
+	private Pcov_DashboardAdmin $pcov_dashboard_admin;
+	/**
+	 * Current-product Instructions and original starter controls.
+	 *
+	 * @since 0.1.0
+	 * @var Pcov_Instructions
+	 */
+	private Pcov_Instructions $pcov_instructions;
+	/**
+	 * Authenticated explicit original starter command transport.
+	 *
+	 * @since 0.1.0
+	 * @var Pcov_StarterRoutes
+	 */
+	private Pcov_StarterRoutes $pcov_starter_routes;
 
 	/**
 	 * Actual scoped portal shell.
@@ -308,7 +377,7 @@ final class Pcov_Application {
 		$pcov_guest_repository             = new Pcov_WordPressGuestRepository( $database );
 		$this->pcov_actors                 = new Pcov_WordPressActorResolver( $pcov_guest_repository, null, array( $this->pcov_notification_authority, 'pcov_job' ) );
 		$this->pcov_notification_authority->pcov_set_actors( $this->pcov_actors );
-		$this->pcov_policy        = new Pcov_WordPressPolicy(
+		$this->pcov_policy         = new Pcov_WordPressPolicy(
 			$this->pcov_actors,
 			$this->pcov_definitions,
 			Pcov_Operations::pcov_keys(),
@@ -316,9 +385,24 @@ final class Pcov_Application {
 			null,
 			array( $this, 'pcov_protected_posts' )
 		);
-		$pcov_forms               = new Pcov_WordPressFormService( $this->pcov_definitions, $this->pcov_policy );
-		$pcov_operations          = new Pcov_WordPressOperationRepository( $database );
-		$this->pcov_notifications = new Pcov_NotificationModule(
+		$pcov_forms                = new Pcov_WordPressFormService( $this->pcov_definitions, $this->pcov_policy );
+		$pcov_operations           = new Pcov_WordPressOperationRepository( $database );
+		$this->pcov_local_bindings = new Pcov_LocalBindings(
+			$database,
+			$this->pcov_definitions,
+			$this->pcov_actors,
+			$this->pcov_policy,
+			$pcov_forms,
+			$pcov_operations,
+			fn( array $actor, string $operation, array $context ): true|\WP_Error => isset( $this->pcov_profiles ) ? $this->pcov_profiles->pcov_guard( $actor, $operation, $context ) : new \WP_Error( 'pcov_profile_unavailable', __( 'Open the current profile form before saving.', 'portalcove' ), array( 'status' => 503 ) ),
+			fn( array $actor, array $form, array $target, array $field, array $context ): true|\WP_Error => isset( $this->pcov_directory ) ? $this->pcov_directory->pcov_public_binding_guard( $actor, $form, $target, $field, $context ) : new \WP_Error( 'pcov_directory_unavailable', __( 'This profile field is temporarily unavailable.', 'portalcove' ), array( 'status' => 503 ) )
+		);
+		$pcov_local_adapters       = $this->pcov_local_bindings->pcov_adapters();
+		$this->pcov_local_settings = new Pcov_LocalIntegrationSettings( $this->pcov_definitions, $this->pcov_actors, $this->pcov_policy, $pcov_forms, $pcov_local_adapters['acf'], $pcov_local_adapters['events'], $pcov_local_adapters['buddypress'], $pcov_local_adapters['yoast'] );
+		$this->pcov_local_routes   = new Pcov_LocalIntegrationRoutes( $this->pcov_local_settings );
+		$this->pcov_comments       = new Pcov_Comments( $this->pcov_actors, $this->pcov_policy, $this->pcov_definitions, $pcov_operations );
+		$this->pcov_comment_routes = new Pcov_CommentRoutes( $this->pcov_actors, $this->pcov_comments );
+		$this->pcov_notifications  = new Pcov_NotificationModule(
 			$database,
 			$this->pcov_definitions,
 			$pcov_operations,
@@ -327,13 +411,13 @@ final class Pcov_Application {
 			array( $this->pcov_notification_authority, 'pcov_context' ),
 			array( $this->pcov_notification_authority, 'pcov_worker_actor' )
 		);
-		$this->pcov_assets        = new Pcov_WordPressAssetService( $this->pcov_policy, $pcov_forms, new Pcov_WordPressAssetRepository( $database ), $pcov_operations );
+		$this->pcov_assets         = new Pcov_WordPressAssetService( $this->pcov_policy, $pcov_forms, new Pcov_WordPressAssetRepository( $database ), $pcov_operations );
 		$pcov_forms->pcov_set_asset_service( $this->pcov_assets );
 		$pcov_rich_media                  = new Pcov_RichMedia( $this->pcov_assets, $pcov_forms, $this->pcov_policy );
 		$this->pcov_media_routes          = new Pcov_MediaRoutes( $this->pcov_actors, $pcov_forms, $this->pcov_definitions, $this->pcov_policy, $this->pcov_assets, $pcov_rich_media );
 		$pcov_media_picker                = new Pcov_MediaPicker( $this->pcov_assets, $pcov_forms, $this->pcov_policy, array( $this->pcov_media_routes, 'pcov_config' ) );
 		$pcov_workflow                    = new Pcov_WordPressWorkflowRules( $this->pcov_policy );
-		$pcov_content                     = new Pcov_WordPressContentService( $this->pcov_policy, $pcov_forms, $this->pcov_definitions, $pcov_operations, $pcov_workflow, $this->pcov_assets, null, null, new Pcov_ContentIndex( $database ) );
+		$pcov_content                     = new Pcov_WordPressContentService( $this->pcov_policy, $pcov_forms, $this->pcov_definitions, $pcov_operations, $pcov_workflow, $this->pcov_assets, null, null, new Pcov_ContentIndex( $database ), array( $this->pcov_local_bindings, 'pcov_binding' ) );
 		$pcov_reconciliation              = new Pcov_Content_Reconciliation( $this->pcov_actors, $pcov_forms, $this->pcov_policy, new Pcov_WordPressContentReconciliation( $database ), array( $this->pcov_policy, 'pcov_is_owner' ) );
 		$this->pcov_reconciliation_routes = new Pcov_ReconciliationRoutes( $this->pcov_actors, $pcov_reconciliation );
 		$pcov_progress                    = new Pcov_FormProgress( $pcov_forms );
@@ -366,7 +450,7 @@ final class Pcov_Application {
 				'guest_account_admission' => fn( array $actor, array $form, array $context ): true|\WP_Error => $this->pcov_guests->pcov_account_admission( $actor, $form, $context ),
 			)
 		);
-		$this->pcov_profiles              = new Pcov_ProfileModule( $this->pcov_definitions, $this->pcov_actors, $this->pcov_policy, $pcov_forms, $pcov_operations, $pcov_content, $this->pcov_accounts, $this->pcov_assets, $this->pcov_media_routes );
+		$this->pcov_profiles              = new Pcov_ProfileModule( $this->pcov_definitions, $this->pcov_actors, $this->pcov_policy, $pcov_forms, $pcov_operations, $pcov_content, $this->pcov_accounts, $this->pcov_assets, $this->pcov_media_routes, array( 'binding' => array( $this->pcov_local_bindings, 'pcov_binding' ) ) );
 		$this->pcov_guests                = new Pcov_GuestModule(
 			$pcov_guest_repository,
 			$this->pcov_actors,
@@ -401,7 +485,9 @@ final class Pcov_Application {
 			fn( \WP_User $user ): true|\WP_Error => $this->pcov_accounts->pcov_admission()->pcov_admit( $user, 'login' ),
 			static function ( array $actor, array $form, array $target, array $field, mixed $value ) use ( &$pcov_directory_display ): array|\WP_Error {
 				return $pcov_directory_display instanceof Pcov_ProfileDisplay ? $pcov_directory_display->pcov_media( $actor, $form, $target, $field, $value ) : new \WP_Error( 'pcov_directory_media_unavailable', __( 'Profile images are temporarily unavailable.', 'portalcove' ), array( 'status' => 503 ) );
-			}
+			},
+			null,
+			fn( array $actor, array $form, array $target, array $field, array $context ): array|\WP_Error => $this->pcov_local_bindings->pcov_adapters()['buddypress']->pcov_public_value( $actor, $form, $target, $field, $context )
 		);
 		$pcov_directory_display      = new Pcov_ProfileDisplay( $this->pcov_directory, $this->pcov_visibility, new Pcov_WordPressAssetRepository( $database ) );
 		$pcov_directory_seo          = new Pcov_ProfileSeo( $this->pcov_directory, $this->pcov_actors, $this->pcov_definitions );
@@ -476,9 +562,51 @@ final class Pcov_Application {
 			$password_form = $this->pcov_profile_password();
 			return $html . ( is_wp_error( $password_form ) ? '<p role="status">' . esc_html( $password_form->get_error_message() ) . '</p>' : $password_form );
 		};
-		$this->pcov_navigation                         = new Pcov_Navigation( $this->pcov_definitions, $this->pcov_actors, $this->pcov_policy, array_merge( array( 'content' => $this->pcov_content_module->pcov_registration() ), $pcov_profile_descriptors ), $this->pcov_native, array( $this->pcov_native, 'pcov_can_resolve' ) );
+		$this->pcov_navigation                         = new Pcov_Navigation(
+			$this->pcov_definitions,
+			$this->pcov_actors,
+			$this->pcov_policy,
+			array_merge(
+				array(
+					'content'  => $this->pcov_content_module->pcov_registration(),
+					'comments' => array(
+						'protected' => true,
+						'authorize' => fn( array $actor, array $context ): array|\WP_Error => is_int( $context['dashboard_id'] ?? null ) && is_string( $context['panel_id'] ?? null ) ? $this->pcov_comments->pcov_list( $actor, array() ) : new \WP_Error( 'pcov_forbidden', __( 'Open a permitted Comments section in your portal.', 'portalcove' ), array( 'status' => 403 ) ),
+						'render'    => array( $this, 'pcov_comment_panel' ),
+					),
+				),
+				$pcov_profile_descriptors
+			),
+			$this->pcov_native,
+			array( $this->pcov_native, 'pcov_can_resolve' )
+		);
 		$this->pcov_content_module->pcov_set_navigation( $this->pcov_navigation );
-		$this->pcov_tools              = new Pcov_ToolsModule(
+		$this->pcov_dashboard_admin     = new Pcov_DashboardAdmin(
+			$this->pcov_definitions,
+			$this->pcov_actors,
+			$this->pcov_policy,
+			$this->pcov_navigation,
+			$pcov_registry,
+			array(
+				'content'  => array(
+					'label'     => __( 'Content', 'portalcove' ),
+					'protected' => false,
+				),
+				'comments' => array(
+					'label'     => __( 'Comments', 'portalcove' ),
+					'protected' => true,
+				),
+				'profile'  => array(
+					'label'     => __( 'My Profile', 'portalcove' ),
+					'protected' => $pcov_profile_descriptors['profile']['protected'],
+				),
+				'users'    => array(
+					'label'     => __( 'Users', 'portalcove' ),
+					'protected' => $pcov_profile_descriptors['users']['protected'],
+				),
+			)
+		);
+		$this->pcov_tools               = new Pcov_ToolsModule(
 			$database,
 			$this->pcov_definitions,
 			$this->pcov_actors,
@@ -503,17 +631,29 @@ final class Pcov_Application {
 				),
 			)
 		);
-		$pcov_appearance               = new Pcov_Appearance( $this->pcov_definitions, $this->pcov_actors, $this->pcov_policy );
-		$pcov_pricing                  = new Pcov_Pricing();
-		$pcov_form_configuration       = new Pcov_FormConfiguration( $this->pcov_definitions, array( $pcov_pricing, 'pcov_currencies' ), array( Pcov_ProductFields::class, 'pcov_configuration' ), array( $pcov_collected, 'pcov_validate_configuration' ) );
-		$pcov_builder                  = new Pcov_Builder( $this->pcov_definitions, $this->pcov_actors, $this->pcov_policy, array( $pcov_form_configuration, 'pcov_validate' ) );
-		$this->pcov_builder_module     = new Pcov_BuilderModule( $pcov_builder, $this->pcov_actors );
-		$pcov_settings                 = new Pcov_AdminSettings( $this->pcov_definitions, $this->pcov_actors, $this->pcov_policy );
-		$this->pcov_exporter           = new Pcov_Export( $this->pcov_definitions, $this->pcov_policy, $pcov_builder, $this->pcov_navigation, $pcov_settings, $pcov_appearance );
-		$this->pcov_portability_routes = new Pcov_PortabilityRoutes( $this->pcov_actors, new Pcov_Import( $this->pcov_exporter, $pcov_operations, $database ), new Pcov_Field_Cloning( $this->pcov_exporter ) );
-		$this->pcov_shell              = new Pcov_Shell( $this->pcov_navigation, $pcov_appearance, new Pcov_Context() );
-		$pcov_placement_providers      = new Pcov_PlacementProviders( $this->pcov_definitions, $this->pcov_actors, $this->pcov_policy, $this->pcov_shell, $pcov_runtime, $pcov_forms, $this->pcov_guests, $this->pcov_directory, $this->pcov_directory_module );
-		$this->pcov_placements         = new Pcov_PlacementService(
+		$pcov_appearance                = new Pcov_Appearance( $this->pcov_definitions, $this->pcov_actors, $this->pcov_policy );
+		$this->pcov_appearance_settings = new Pcov_AppearanceSettings(
+			$pcov_appearance,
+			$this->pcov_actors,
+			$this->pcov_policy,
+			function ( int $user_id ): bool {
+				$access = $this->pcov_definitions->pcov_get_settings( 'access' );
+				return is_array( $access ) && in_array( $user_id, $access['values']['owner_user_ids'] ?? array(), true );
+			}
+		);
+		$pcov_pricing                   = new Pcov_Pricing();
+		$pcov_form_configuration        = new Pcov_FormConfiguration( $this->pcov_definitions, array( $pcov_pricing, 'pcov_currencies' ), array( Pcov_ProductFields::class, 'pcov_configuration' ), array( $pcov_collected, 'pcov_validate_configuration' ) );
+		$pcov_builder                   = new Pcov_Builder( $this->pcov_definitions, $this->pcov_actors, $this->pcov_policy, array( $pcov_form_configuration, 'pcov_validate' ) );
+		$this->pcov_builder_module      = new Pcov_BuilderModule( $pcov_builder, $this->pcov_actors );
+		$pcov_starters                  = new Pcov_Starters( $this->pcov_definitions, $this->pcov_actors, $this->pcov_policy, $pcov_operations, $pcov_builder, $this->pcov_navigation );
+		$this->pcov_instructions        = new Pcov_Instructions( $pcov_starters, null );
+		$this->pcov_starter_routes      = new Pcov_StarterRoutes( $pcov_starters );
+		$pcov_settings                  = new Pcov_AdminSettings( $this->pcov_definitions, $this->pcov_actors, $this->pcov_policy );
+		$this->pcov_exporter            = new Pcov_Export( $this->pcov_definitions, $this->pcov_policy, $pcov_builder, $this->pcov_navigation, $pcov_settings, $pcov_appearance );
+		$this->pcov_portability_routes  = new Pcov_PortabilityRoutes( $this->pcov_actors, new Pcov_Import( $this->pcov_exporter, $pcov_operations, $database ), new Pcov_Field_Cloning( $this->pcov_exporter ) );
+		$this->pcov_shell               = new Pcov_Shell( $this->pcov_navigation, $pcov_appearance, new Pcov_Context() );
+		$pcov_placement_providers       = new Pcov_PlacementProviders( $this->pcov_definitions, $this->pcov_actors, $this->pcov_policy, $this->pcov_shell, $pcov_runtime, $pcov_forms, $this->pcov_guests, $this->pcov_directory, $this->pcov_directory_module );
+		$this->pcov_placements          = new Pcov_PlacementService(
 			array( $pcov_placement_providers, 'pcov_actor' ),
 			array( $pcov_placement_providers, 'pcov_selection' ),
 			array( $pcov_placement_providers, 'pcov_catalog' ),
@@ -543,33 +683,44 @@ final class Pcov_Application {
 			return;
 		}
 		$this->pcov_registered = true;
-		$pcov_settings         = new Pcov_AdminSettings( $this->pcov_definitions, $this->pcov_actors, $this->pcov_policy );
-		$pcov_admin            = new Pcov_Admin(
+		$this->pcov_local_bindings->pcov_register();
+		$this->pcov_local_routes->pcov_register();
+		$pcov_settings = new Pcov_AdminSettings( $this->pcov_definitions, $this->pcov_actors, $this->pcov_policy );
+		$pcov_admin    = new Pcov_Admin(
 			$pcov_settings,
 			array(
 				'overview'        => array( $this->pcov_tools, 'pcov_screen' ),
+				'advanced'        => array( $this, 'pcov_local_integrations_screen' ),
+				'dashboards'      => array( $this->pcov_dashboard_admin, 'pcov_screen' ),
 				'forms'           => array( $this->pcov_builder_module, 'pcov_screen' ),
 				'directories'     => array( $this->pcov_directory_admin, 'pcov_screen' ),
-				'settings'        => array( $this, 'pcov_profile_settings_screen' ),
+				'settings'        => array( $this, 'pcov_settings_screen' ),
 				'notifications'   => array( $this, 'pcov_notification_screen' ),
 				'email-transport' => array( $this, 'pcov_notification_screen' ),
 				'delivery'        => array( $this, 'pcov_notification_screen' ),
 				'tools'           => array( $this, 'pcov_tools_screen' ),
 				'export-import'   => array( $this, 'pcov_portability_screen' ),
-			)
+				'instructions'    => array( $this->pcov_instructions, 'pcov_screen' ),
+			),
+			null
 		);
 		$pcov_admin->pcov_register();
+		add_action( 'admin_enqueue_scripts', array( $this, 'pcov_appearance_assets' ) );
+		add_action( 'rest_api_init', array( $this->pcov_appearance_settings, 'pcov_register' ) );
 		$this->pcov_tools->pcov_register();
 		$this->pcov_notifications->pcov_register();
 		if ( is_wp_error( Pcov_Lifecycle::pcov_schedule_notifications() ) ) {
 			$this->pcov_notifications->pcov_warning( 'pcov_notification_worker_unconfigured' );
 		}
 		add_action( 'rest_api_init', array( $this->pcov_content_routes, 'pcov_register' ) );
+		add_action( 'rest_api_init', array( $this->pcov_comment_routes, 'pcov_register' ) );
 		add_action( 'rest_api_init', array( $this->pcov_media_routes, 'pcov_register' ) );
 		add_action( 'rest_api_init', array( $this->pcov_form_routes, 'pcov_register' ) );
 		add_action( 'rest_api_init', array( $this->pcov_reconciliation_routes, 'pcov_register' ) );
 		add_action( 'rest_api_init', array( $this->pcov_portability_routes, 'pcov_register' ) );
 		add_action( 'rest_api_init', array( $this->pcov_builder_module, 'pcov_register' ) );
+		add_action( 'rest_api_init', array( $this->pcov_dashboard_admin, 'pcov_register' ) );
+		$this->pcov_starter_routes->pcov_register();
 		$this->pcov_accounts->pcov_register();
 		$this->pcov_profiles->pcov_register();
 		$this->pcov_profile_settings_routes->pcov_register();
@@ -587,6 +738,72 @@ final class Pcov_Application {
 		add_action( 'wp_enqueue_scripts', array( $this, 'pcov_register_portal_assets' ) );
 		( new Pcov_Shortcodes( $this->pcov_placements ) )->pcov_register();
 		( new Pcov_Blocks( $this->pcov_placements, PCOV_PATH, PCOV_URL, PCOV_VERSION ) )->pcov_register();
+	}
+
+	/**
+	 * Renders native comment controls after current saved-panel authorization.
+	 *
+	 * @since 0.1.0
+	 * @param array $actor Current Navigation-issued actor.
+	 * @param array $context Current authorized dashboard and panel context.
+	 * @return string|\WP_Error Scoped native comments or a current refusal.
+	 */
+	public function pcov_comment_panel( array $actor, array $context ): string|\WP_Error {
+		if ( ! is_int( $context['dashboard_id'] ?? null ) || ! is_string( $context['panel_id'] ?? null ) ) {
+			return new \WP_Error( 'pcov_forbidden', __( 'Open a permitted Comments section in your portal.', 'portalcove' ), array( 'status' => 403 ) );
+		}
+		$html = $this->pcov_comments->pcov_render( $actor, array(), $this->pcov_comment_routes->pcov_transport(), wp_unique_id( 'pcov-comments-' ) );
+		if ( is_wp_error( $html ) ) {
+			return $html;
+		}
+		wp_enqueue_style( 'pcov-content', PCOV_URL . 'assets/css/pcov-content.css', array(), PCOV_VERSION );
+		wp_enqueue_style( 'pcov-comments', PCOV_URL . 'assets/css/pcov-comments.css', array( 'pcov-content' ), PCOV_VERSION );
+		wp_enqueue_script( 'pcov-comments', PCOV_URL . 'assets/js/pcov-comments.js', array( 'wp-i18n' ), PCOV_VERSION, true );
+		wp_set_script_translations( 'pcov-comments', 'portalcove', PCOV_PATH . 'languages' );
+		return $html;
+	}
+
+
+	/**
+	 * Loads local owner controls and native media only on the actual Settings screen.
+	 *
+	 * @since 0.1.0
+	 * @param string $hook Current native admin screen hook.
+	 */
+	public function pcov_appearance_assets( string $hook ): void {
+		if ( 'portalcove_page_pcov-settings' !== $hook ) {
+			return;
+		}
+		$actor = $this->pcov_actors->pcov_current_user();
+		if ( is_wp_error( $actor ) || true !== $this->pcov_appearance_settings->pcov_authorize( $actor ) ) {
+			return;
+		}
+		if ( current_user_can( 'upload_files' ) ) {
+			wp_enqueue_media();
+		}
+		wp_enqueue_style( 'pcov-appearance-settings', PCOV_URL . 'assets/css/pcov-appearance-settings.css', array( 'pcov-admin' ), PCOV_VERSION );
+		wp_enqueue_script( 'pcov-appearance-settings', PCOV_URL . 'assets/js/pcov-appearance-settings.js', array( 'wp-i18n' ), PCOV_VERSION, true );
+		wp_set_script_translations( 'pcov-appearance-settings', 'portalcove', PCOV_PATH . 'languages' );
+	}
+
+	/**
+	 * Appends separately saved profile and appearance controls after General routes.
+	 *
+	 * @since 0.1.0
+	 * @param array $view Current fixed Settings destination.
+	 */
+	public function pcov_settings_screen( array $view ): void {
+		if ( 'settings' !== ( $view['key'] ?? null ) ) {
+			return;
+		}
+		$this->pcov_profile_settings_screen( $view );
+		$actor = $this->pcov_actors->pcov_current_user();
+		$model = is_wp_error( $actor ) ? $actor : $this->pcov_appearance_settings->pcov_view( $actor );
+		if ( is_wp_error( $model ) ) {
+			echo '<p role="alert">' . esc_html( $model->get_error_message() ) . '</p>';
+			return;
+		}
+		pcov_render_appearance( $model );
 	}
 
 	/**
@@ -682,6 +899,26 @@ final class Pcov_Application {
 				'challenge_required' => 'off' !== $provider,
 			)
 		);
+	}
+
+	/**
+	 * Renders the selected native field connections inside Advanced settings.
+	 *
+	 * @since 0.1.0
+	 * @param array $view Current server-selected owner settings destination.
+	 */
+	public function pcov_local_integrations_screen( array $view ): void {
+		if ( 'advanced' !== ( $view['key'] ?? null ) ) {
+			return;
+		}
+		foreach ( array_keys( Pcov_LocalIntegrationSettings::pcov_labels() ) as $key ) {
+			$html = $this->pcov_local_settings->pcov_render( $key, rest_url( 'portalcove/v1/settings/local-integrations/' . $key ) );
+			if ( is_wp_error( $html ) ) {
+				echo '<div role="alert"><p>' . esc_html( $html->get_error_message() ) . '</p></div>';
+				continue;
+			}
+			echo wp_kses( $html, Pcov_Shell::pcov_allowed_html() );
+		}
 	}
 
 	/**
@@ -827,6 +1064,12 @@ final class Pcov_Application {
 			return;
 		}
 		$settings = $this->pcov_definitions->pcov_get_settings( 'integrations' );
+		foreach ( $this->pcov_local_bindings->pcov_adapters() as $adapter ) {
+			$status = $adapter->pcov_status();
+			if ( '' !== $status['warning'] ) {
+				echo '<div class="notice notice-warning"><p><strong>' . esc_html__( 'PortalCove', 'portalcove' ) . '</strong> ' . esc_html( $status['warning'] ) . ' <a href="' . esc_url( admin_url( 'admin.php?page=pcov-advanced' ) ) . '">' . esc_html__( 'Review Advanced settings', 'portalcove' ) . '</a></p></div>';
+			}
+		}
 		$provider = is_array( $settings ) ? ( $settings['values']['challenge_provider'] ?? 'off' ) : 'off';
 		if ( in_array( $provider, array( 'recaptcha', 'turnstile' ), true ) ) {
 			$adapter = $this->pcov_challenge_adapter( 'submission' );
@@ -896,6 +1139,9 @@ final class Pcov_Application {
 	 * @return array|\WP_Error Current authorized domain facts or unavailable failure.
 	 */
 	public function pcov_resource_facts( string $operation, array $target, array $actor, array $context = array() ): array|\WP_Error {
+		if ( 'comment' === ( $target['kind'] ?? null ) && isset( $this->pcov_comments ) ) {
+			return $this->pcov_comments->pcov_policy_facts( $operation, $target, $actor );
+		}
 		if ( 'pcov_content_read' === $operation && true === ( $context['public_output'] ?? false ) && isset( $this->pcov_output_module ) && is_array( $context['form'] ?? null ) ) {
 			$protected = $this->pcov_protected_posts();
 			if ( is_wp_error( $protected ) ) {

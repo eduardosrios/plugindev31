@@ -1,0 +1,60 @@
+/* Owner appearance controls stay inside the existing Settings panel. */
+.pcov-appearance fieldset {
+	min-width:0;
+	margin:0 0 20px;
+	padding:12px 0;
+	border-style:solid;
+	border-width:0 0 1px;
+	border-color:#dcdcde}
+.pcov-appearance legend {
+	font-weight:600;
+	font-size:14px}
+.pcov-appearance input[type="number"] {
+	max-width:100%;
+	width:160px}
+.pcov-appearance input[type="color"] {
+	width:56px;
+	height:36px;
+	vertical-align:middle}
+.pcov-appearance output {
+	margin-left:10px}
+.pcov-appearance__actions {
+	display:flex;
+	flex-wrap:wrap;
+	gap:8px;
+	margin-top:10px}
+.pcov-appearance .pcov-appearance__roles {
+	display:flex;
+	flex-wrap:wrap;
+	gap:10px 20px;
+	padding:12px;
+	border:1px solid #dcdcde;
+	border-radius:4px}
+.pcov-appearance__roles legend {
+	font-size:13px}
+.pcov-appearance__roles .pcov-admin__help {
+	flex-basis:100%}
+.pcov-appearance__sample {
+	margin:16px 0}
+.pcov-appearance__sample [data-pcov-appearance-sample] {
+	display:flex;
+	flex-wrap:wrap;
+	align-items:center;
+	gap:12px;
+	padding:18px;
+	border-radius:4px;
+	background:#1047dc;
+	color:#fff;
+	overflow-wrap:anywhere}
+.pcov-appearance__sample img {
+	object-fit:contain;
+	max-width:100%;
+	max-height:160px}
+.pcov-appearance__sample span {
+	flex-basis:100%}
+.pcov-appearance [role="alert"] {
+	color:#b32d2e;
+	background-color:#fff}
+.pcov-appearance [hidden] {
+	display:none}
+

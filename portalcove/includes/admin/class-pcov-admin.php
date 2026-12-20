@@ -32,6 +32,13 @@ final class Pcov_Admin {
 	 */
 	private array $pcov_views;
 	/**
+	 * Verified delivered full guide, or null for the real Instructions fallback.
+	 *
+	 * @since 0.1.0
+	 * @var string|null
+	 */
+	private ?string $pcov_guide_url;
+	/**
 	 * Request-local recoverable save failure, never persisted as a receipt.
 	 *
 	 * @since 0.1.0
@@ -51,16 +58,24 @@ final class Pcov_Admin {
 	 * @since 0.1.0
 	 * @param Pcov_AdminSettings $settings Authorizing common settings service.
 	 * @param array              $views Optional. Callbacks for finite product, notification and tool destinations; default empty.
-	 * @throws \InvalidArgumentException When a renderer key or callable is invalid.
+	 * @param string|null        $guide_url Optional. Verified delivered guide URL; default null uses Instructions.
+	 * @throws \InvalidArgumentException When a renderer key, callable or supplied guide URL is invalid.
 	 */
-	public function __construct( Pcov_AdminSettings $settings, array $views = array() ) {
-		$allowed = array( 'overview', 'dashboards', 'forms', 'directories', 'settings', 'access', 'billing', 'notifications', 'email-transport', 'delivery', 'tools', 'export-import' );
+	public function __construct( Pcov_AdminSettings $settings, array $views = array(), ?string $guide_url = null ) {
+		if ( null !== $guide_url ) {
+			$parts = wp_parse_url( $guide_url );
+			if ( ! is_array( $parts ) || ! in_array( $parts['scheme'] ?? null, array( 'https', 'http' ), true ) || ! is_string( $parts['host'] ?? null ) || '' === $parts['host'] || isset( $parts['user'] ) || isset( $parts['pass'] ) || strlen( $guide_url ) > 2048 || esc_url_raw( $guide_url, array( 'https', 'http' ) ) !== $guide_url ) {
+				throw new \InvalidArgumentException( 'Invalid PortalCove guide destination.' );
+			}
+		}
+		$allowed = array( 'overview', 'dashboards', 'forms', 'directories', 'settings', 'access', 'billing', 'notifications', 'email-transport', 'delivery', 'advanced', 'tools', 'export-import', 'instructions' );
 		foreach ( $views as $key => $view ) {
 			if ( ! in_array( $key, $allowed, true ) || ! is_callable( $view ) ) {
 				throw new \InvalidArgumentException( 'Invalid PortalCove admin renderer.' ); }
 		}
-		$this->pcov_settings = $settings;
-		$this->pcov_views    = $views;
+		$this->pcov_settings  = $settings;
+		$this->pcov_views     = $views;
+		$this->pcov_guide_url = $guide_url;
 	}
 	/**
 	 * Registers the finite menus and scoped admin enhancement hooks once.
@@ -190,15 +205,16 @@ final class Pcov_Admin {
 			status_header( $response );
 			wp_die( esc_html( $permission->get_error_message() ), '', array( 'response' => null ) ); }
 		$pcov_view = array(
-			'key'         => $key,
-			'title'       => $items[ $key ]['label'],
-			'navigation'  => $items,
-			'docs_url'    => plugins_url( 'documentation/index.html', PCOV_FILE ),
-			'support_url' => Pcov_AdminNavigation::pcov_url( 'support' ),
-			'logo_url'    => plugins_url( 'assets/images/pcov-settings-logo.png', PCOV_FILE ),
-			'submission'  => $this->pcov_submission,
-			'settings'    => null,
-			'saved'       => 1 === filter_input( INPUT_GET, 'pcov-saved', FILTER_VALIDATE_INT ),
+			'key'               => $key,
+			'title'             => $items[ $key ]['label'],
+			'navigation'        => $items,
+			'docs_url'          => $this->pcov_guide_url ?? Pcov_AdminNavigation::pcov_url( 'instructions' ),
+			'support_url'       => Pcov_AdminNavigation::pcov_url( 'support' ),
+			'logo_url'          => plugins_url( 'assets/images/pcov-settings-logo.png', PCOV_FILE ),
+			'submission'        => $this->pcov_submission,
+			'settings'          => null,
+			'advanced_renderer' => 'advanced' === $key ? ( $this->pcov_views['advanced'] ?? null ) : null,
+			'saved'             => 1 === filter_input( INPUT_GET, 'pcov-saved', FILTER_VALIDATE_INT ),
 		);
 		if ( in_array( $key, array( 'settings', 'advanced' ), true ) ) {
 			$snapshot              = $this->pcov_settings->pcov_load( 'settings' === $key ? 'general' : 'advanced' );
@@ -219,7 +235,7 @@ final class Pcov_Admin {
 				if ( 'settings' === $key && isset( $this->pcov_views['settings'] ) ) {
 					( $this->pcov_views['settings'] )( $pcov_view );
 				}
-			} elseif ( 'instructions' === $key ) {
+			} elseif ( 'instructions' === $key && ! isset( $this->pcov_views['instructions'] ) ) {
 							$this->pcov_instructions( $pcov_view ); } elseif ( isset( $this->pcov_views[ $key ] ) ) {
 							( $this->pcov_views[ $key ] )( $pcov_view ); } else {
 								echo '<div class="pcov-admin__notice pcov-admin__notice--error" role="alert"><p>' . esc_html__( 'This screen is unavailable. Contact your site administrator to finish configuring it.', 'portalcove' ) . '</p></div>'; }

@@ -265,9 +265,27 @@ final class Pcov_FormConfiguration {
 			if ( 'user_meta' === $field['binding']['kind'] && ( str_starts_with( $field['binding']['key'], 'pcov_' ) || 1 === preg_match( '/(?:capabilities|user_level|session_tokens|activation_key|reset_key)/i', $field['binding']['key'] ) ) ) {
 				return self::pcov_error( 'schema/fields' ); }
 			if ( 'adapter' === $field['binding']['kind'] ) {
-				if ( 'pcov_woocommerce' !== ( $field['binding']['adapter'] ?? null ) || null === $this->pcov_products ) {
-					return self::pcov_error( 'schema/fields', 503 ); }
-				$valid = ( $this->pcov_products )( $field, $payload['target'] );
+				if ( in_array( $field['binding']['adapter'] ?? null, array( 'pcov_acf', 'pcov_buddypress' ), true ) ) {
+					$valid = Pcov_LocalBindings::pcov_field_configuration( $field, $payload['target'] );
+					if ( true !== $valid ) {
+						return $valid;
+					}
+					continue;
+				}
+				if ( 'pcov_yoast' === ( $field['binding']['adapter'] ?? null ) ) {
+					$valid = Pcov_Yoast::pcov_field_configuration( $field, $payload['target'] );
+					if ( true !== $valid ) {
+						return $valid;
+					}
+					continue;
+				}
+				if ( 'pcov_events' === ( $field['binding']['adapter'] ?? null ) ) {
+					$valid = class_exists( Pcov_Events::class ) ? Pcov_Events::pcov_field_configuration( $field, $payload['target'] ) : self::pcov_error( 'schema/fields', 503 );
+				} else {
+					if ( 'pcov_woocommerce' !== ( $field['binding']['adapter'] ?? null ) || null === $this->pcov_products ) {
+						return self::pcov_error( 'schema/fields', 503 ); }
+					$valid = ( $this->pcov_products )( $field, $payload['target'] );
+				}
 				if ( true !== $valid ) {
 					return is_wp_error( $valid ) ? $valid : self::pcov_error( 'schema/fields' ); }
 			}

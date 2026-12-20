@@ -1,0 +1,2190 @@
+{
+  "schema_version": 1,
+  "starters": [
+    {
+      "id": "article",
+      "category": "content",
+      "kind": "form",
+      "title": "Demo – Article submission",
+      "description": "A title and rich article body submitted for review.",
+      "next_steps": [
+        "Review the target, fields and pending status in Forms.",
+        "Choose the audience and explicit allowed actions before enabling.",
+        "After enabling, place this saved form with the Form block or its displayed shortcode on a page you choose."
+      ],
+      "payload": {
+        "name": "Demo – Article submission",
+        "alias": "pcov_demo_article",
+        "description": "A title and rich article body submitted for review.",
+        "target": {
+          "kind": "post",
+          "type": "post"
+        },
+        "workflow": {
+          "create_status": "pending",
+          "update_status": "preserve",
+          "allowed_statuses": [
+            "draft",
+            "pending"
+          ],
+          "comments": "inherit",
+          "guest_enabled": false,
+          "billing": {
+            "enabled": false
+          },
+          "validation_operation": "pcov_content_create",
+          "field_context": "post_create",
+          "access": {
+            "enabled": true,
+            "ownership": "own",
+            "states": [
+              "draft",
+              "pending"
+            ],
+            "post_types": [
+              "post"
+            ],
+            "allowed_fields": [
+              "f_title",
+              "f_body"
+            ],
+            "transitions": [
+              "draft",
+              "pending"
+            ]
+          }
+        },
+        "schema": {
+          "fields": [
+            {
+              "id": "f_title",
+              "type": "text",
+              "label": "Title",
+              "key": "title",
+              "help": "",
+              "binding": {
+                "kind": "post_core",
+                "key": "post_title"
+              },
+              "required": true,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "post_create",
+                  "post_edit"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "text": {
+                  "max_length": 255
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_body",
+              "type": "rich_text",
+              "label": "Article",
+              "key": "body",
+              "help": "",
+              "binding": {
+                "kind": "post_core",
+                "key": "post_content"
+              },
+              "required": true,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "post_create",
+                  "post_edit"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "rich_text": {
+                  "editor_mode": "combined",
+                  "media_controls": false,
+                  "rows": 8
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            }
+          ],
+          "steps": [
+            {
+              "id": "step_main",
+              "label": "Details",
+              "condition": null,
+              "children": [
+                {
+                  "kind": "field",
+                  "field_id": "f_title"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_body"
+                }
+              ]
+            }
+          ],
+          "ui": {
+            "multi_step": false,
+            "progress": {
+              "kind": "steps",
+              "show_titles": true,
+              "active_color": "#2563eb",
+              "complete_color": "#16856b"
+            },
+            "previous_label": "Previous",
+            "next_label": "Next",
+            "submit_label": "Submit",
+            "theme_style": "plugin"
+          }
+        }
+      }
+    },
+    {
+      "id": "editorial_update",
+      "category": "content",
+      "kind": "form",
+      "title": "Demo – Editorial update",
+      "description": "A concise title, summary and private editorial note.",
+      "next_steps": [
+        "Review which current draft or pending records the owner may edit.",
+        "Keep editorial notes private unless you deliberately configure collected field display.",
+        "Enable and select the form in the existing Content dashboard workflow."
+      ],
+      "payload": {
+        "name": "Demo – Editorial update",
+        "alias": "pcov_demo_editorial_update",
+        "description": "A concise title, summary and private editorial note.",
+        "target": {
+          "kind": "post",
+          "type": "post"
+        },
+        "workflow": {
+          "create_status": "pending",
+          "update_status": "preserve",
+          "allowed_statuses": [
+            "draft",
+            "pending"
+          ],
+          "comments": "inherit",
+          "guest_enabled": false,
+          "billing": {
+            "enabled": false
+          },
+          "validation_operation": "pcov_content_edit",
+          "field_context": "post_edit",
+          "access": {
+            "enabled": true,
+            "ownership": "own",
+            "states": [
+              "draft",
+              "pending"
+            ],
+            "post_types": [
+              "post"
+            ],
+            "allowed_fields": [
+              "f_title",
+              "f_summary",
+              "f_note"
+            ],
+            "transitions": [
+              "draft",
+              "pending"
+            ]
+          }
+        },
+        "schema": {
+          "fields": [
+            {
+              "id": "f_title",
+              "type": "text",
+              "label": "Title",
+              "key": "title",
+              "help": "",
+              "binding": {
+                "kind": "post_core",
+                "key": "post_title"
+              },
+              "required": true,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "post_create",
+                  "post_edit"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "text": {
+                  "max_length": 255
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_summary",
+              "type": "textarea",
+              "label": "Summary",
+              "key": "summary",
+              "help": "",
+              "binding": {
+                "kind": "post_core",
+                "key": "post_excerpt"
+              },
+              "required": false,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "post_create",
+                  "post_edit"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "textarea": {
+                  "rows": 3,
+                  "max_length": 1000
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_note",
+              "type": "textarea",
+              "label": "Editorial note",
+              "key": "note",
+              "help": "",
+              "binding": {
+                "kind": "post_meta",
+                "key": "editorial_note"
+              },
+              "required": false,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "post_create",
+                  "post_edit"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "textarea": {
+                  "rows": 3,
+                  "max_length": 2000
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            }
+          ],
+          "steps": [
+            {
+              "id": "step_main",
+              "label": "Details",
+              "condition": null,
+              "children": [
+                {
+                  "kind": "field",
+                  "field_id": "f_title"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_summary"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_note"
+                }
+              ]
+            }
+          ],
+          "ui": {
+            "multi_step": false,
+            "progress": {
+              "kind": "steps",
+              "show_titles": true,
+              "active_color": "#2563eb",
+              "complete_color": "#16856b"
+            },
+            "previous_label": "Previous",
+            "next_label": "Next",
+            "submit_label": "Submit",
+            "theme_style": "plugin"
+          }
+        }
+      }
+    },
+    {
+      "id": "basic_account",
+      "category": "registration",
+      "kind": "form",
+      "title": "Demo – Basic account",
+      "description": "Subscriber registration held for review before an account is created.",
+      "next_steps": [
+        "Review subscriber admission and the pre-account review setting.",
+        "Enable deliberately, then select this registration form in the existing account settings.",
+        "Use Tools to review any missing account pages. No account or public page is created by this starter."
+      ],
+      "payload": {
+        "name": "Demo – Basic account",
+        "alias": "pcov_demo_basic_account",
+        "description": "Subscriber registration held for review before an account is created.",
+        "target": {
+          "kind": "user",
+          "type": null
+        },
+        "workflow": {
+          "create_status": "pending",
+          "update_status": "preserve",
+          "allowed_statuses": [
+            "draft",
+            "pending"
+          ],
+          "comments": "inherit",
+          "guest_enabled": false,
+          "billing": {
+            "enabled": false
+          },
+          "registration_enabled": true,
+          "validation_operation": "pcov_account_register",
+          "field_context": "registration",
+          "registration": {
+            "role": "subscriber",
+            "allowed_roles": [
+              "subscriber"
+            ],
+            "review_mode": "pre_account",
+            "email_verification": false,
+            "auto_login": false
+          },
+          "access": {
+            "enabled": true,
+            "audience": {
+              "authentication": "logged_out",
+              "roles": [],
+              "user_ids": []
+            },
+            "allowed_fields": [
+              "f_username",
+              "f_email",
+              "f_password"
+            ],
+            "transitions": []
+          }
+        },
+        "schema": {
+          "fields": [
+            {
+              "id": "f_username",
+              "type": "text",
+              "label": "Username",
+              "key": "username",
+              "help": "",
+              "binding": {
+                "kind": "user_core",
+                "key": "user_login"
+              },
+              "required": true,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "registration"
+                ],
+                "authentication": "any",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "text": {
+                  "max_length": 60
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_email",
+              "type": "email",
+              "label": "Email",
+              "key": "email",
+              "help": "",
+              "binding": {
+                "kind": "user_core",
+                "key": "user_email"
+              },
+              "required": true,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "registration"
+                ],
+                "authentication": "any",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "email": {
+                  "max_length": 100
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_password",
+              "type": "password",
+              "label": "Password",
+              "key": "password",
+              "help": "",
+              "binding": {
+                "kind": "user_core",
+                "key": "user_pass"
+              },
+              "required": true,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "registration"
+                ],
+                "authentication": "any",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "password": {
+                  "min_length": 12,
+                  "max_length": 128
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            }
+          ],
+          "steps": [
+            {
+              "id": "step_main",
+              "label": "Details",
+              "condition": null,
+              "children": [
+                {
+                  "kind": "field",
+                  "field_id": "f_username"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_email"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_password"
+                }
+              ]
+            }
+          ],
+          "ui": {
+            "multi_step": false,
+            "progress": {
+              "kind": "steps",
+              "show_titles": true,
+              "active_color": "#2563eb",
+              "complete_color": "#16856b"
+            },
+            "previous_label": "Previous",
+            "next_label": "Next",
+            "submit_label": "Submit",
+            "theme_style": "plugin"
+          }
+        }
+      }
+    },
+    {
+      "id": "member_details",
+      "category": "registration",
+      "kind": "form",
+      "title": "Demo – Member details",
+      "description": "Reviewed subscriber registration with display name and optional interests.",
+      "next_steps": [
+        "Review which member details you need and remove optional fields you do not need.",
+        "Keep review before account creation and choose a real account placement.",
+        "Enable only after account settings and notices are ready. Passwords are never sample data."
+      ],
+      "payload": {
+        "name": "Demo – Member details",
+        "alias": "pcov_demo_member_details",
+        "description": "Reviewed subscriber registration with display name and optional interests.",
+        "target": {
+          "kind": "user",
+          "type": null
+        },
+        "workflow": {
+          "create_status": "pending",
+          "update_status": "preserve",
+          "allowed_statuses": [
+            "draft",
+            "pending"
+          ],
+          "comments": "inherit",
+          "guest_enabled": false,
+          "billing": {
+            "enabled": false
+          },
+          "registration_enabled": true,
+          "validation_operation": "pcov_account_register",
+          "field_context": "registration",
+          "registration": {
+            "role": "subscriber",
+            "allowed_roles": [
+              "subscriber"
+            ],
+            "review_mode": "pre_account",
+            "email_verification": false,
+            "auto_login": false
+          },
+          "access": {
+            "enabled": true,
+            "audience": {
+              "authentication": "logged_out",
+              "roles": [],
+              "user_ids": []
+            },
+            "allowed_fields": [
+              "f_username",
+              "f_email",
+              "f_password",
+              "f_display",
+              "f_interests"
+            ],
+            "transitions": []
+          }
+        },
+        "schema": {
+          "fields": [
+            {
+              "id": "f_username",
+              "type": "text",
+              "label": "Username",
+              "key": "username",
+              "help": "",
+              "binding": {
+                "kind": "user_core",
+                "key": "user_login"
+              },
+              "required": true,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "registration"
+                ],
+                "authentication": "any",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "text": {
+                  "max_length": 60
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_email",
+              "type": "email",
+              "label": "Email",
+              "key": "email",
+              "help": "",
+              "binding": {
+                "kind": "user_core",
+                "key": "user_email"
+              },
+              "required": true,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "registration"
+                ],
+                "authentication": "any",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "email": {
+                  "max_length": 100
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_password",
+              "type": "password",
+              "label": "Password",
+              "key": "password",
+              "help": "",
+              "binding": {
+                "kind": "user_core",
+                "key": "user_pass"
+              },
+              "required": true,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "registration"
+                ],
+                "authentication": "any",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "password": {
+                  "min_length": 12,
+                  "max_length": 128
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_display",
+              "type": "text",
+              "label": "Display name",
+              "key": "display",
+              "help": "",
+              "binding": {
+                "kind": "user_core",
+                "key": "display_name"
+              },
+              "required": true,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "registration"
+                ],
+                "authentication": "any",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "text": {
+                  "max_length": 100
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_interests",
+              "type": "textarea",
+              "label": "Interests",
+              "key": "interests",
+              "help": "",
+              "binding": {
+                "kind": "user_meta",
+                "key": "member_interests"
+              },
+              "required": false,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "registration"
+                ],
+                "authentication": "any",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "textarea": {
+                  "rows": 3,
+                  "max_length": 1000
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            }
+          ],
+          "steps": [
+            {
+              "id": "step_main",
+              "label": "Details",
+              "condition": null,
+              "children": [
+                {
+                  "kind": "field",
+                  "field_id": "f_username"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_email"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_password"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_display"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_interests"
+                }
+              ]
+            }
+          ],
+          "ui": {
+            "multi_step": false,
+            "progress": {
+              "kind": "steps",
+              "show_titles": true,
+              "active_color": "#2563eb",
+              "complete_color": "#16856b"
+            },
+            "previous_label": "Previous",
+            "next_label": "Next",
+            "submit_label": "Submit",
+            "theme_style": "plugin"
+          }
+        }
+      }
+    },
+    {
+      "id": "profile_details",
+      "category": "profile",
+      "kind": "form",
+      "title": "Demo – Profile details",
+      "description": "Members edit their name, biography and website.",
+      "next_steps": [
+        "Review fields in Forms, then enable this user form.",
+        "Select the saved form in Settings → Profile forms or a deliberate role mapping.",
+        "Self-edit and backend profile placement use current native permissions; public profile output needs separate approval and configuration."
+      ],
+      "payload": {
+        "name": "Demo – Profile details",
+        "alias": "pcov_demo_profile_details",
+        "description": "Members edit their name, biography and website.",
+        "target": {
+          "kind": "user",
+          "type": null
+        },
+        "workflow": {
+          "create_status": "pending",
+          "update_status": "preserve",
+          "allowed_statuses": [
+            "draft",
+            "pending"
+          ],
+          "comments": "inherit",
+          "guest_enabled": false,
+          "billing": {
+            "enabled": false
+          },
+          "validation_operation": "pcov_profile_edit",
+          "field_context": "profile_edit",
+          "access": {
+            "enabled": true,
+            "ownership": "own",
+            "allowed_fields": [
+              "f_display",
+              "f_bio",
+              "f_website"
+            ],
+            "transitions": []
+          }
+        },
+        "schema": {
+          "fields": [
+            {
+              "id": "f_display",
+              "type": "text",
+              "label": "Display name",
+              "key": "display",
+              "help": "",
+              "binding": {
+                "kind": "user_core",
+                "key": "display_name"
+              },
+              "required": true,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "profile_edit",
+                  "backend_profile"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "text": {
+                  "max_length": 100
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_bio",
+              "type": "textarea",
+              "label": "Biography",
+              "key": "bio",
+              "help": "",
+              "binding": {
+                "kind": "user_core",
+                "key": "description"
+              },
+              "required": false,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "profile_edit",
+                  "backend_profile"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "textarea": {
+                  "rows": 4,
+                  "max_length": 2000
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_website",
+              "type": "url",
+              "label": "Website",
+              "key": "website",
+              "help": "",
+              "binding": {
+                "kind": "user_core",
+                "key": "user_url"
+              },
+              "required": false,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "profile_edit",
+                  "backend_profile"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "url": {
+                  "max_length": 2048
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            }
+          ],
+          "steps": [
+            {
+              "id": "step_main",
+              "label": "Details",
+              "condition": null,
+              "children": [
+                {
+                  "kind": "field",
+                  "field_id": "f_display"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_bio"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_website"
+                }
+              ]
+            }
+          ],
+          "ui": {
+            "multi_step": false,
+            "progress": {
+              "kind": "steps",
+              "show_titles": true,
+              "active_color": "#2563eb",
+              "complete_color": "#16856b"
+            },
+            "previous_label": "Previous",
+            "next_label": "Next",
+            "submit_label": "Submit",
+            "theme_style": "plugin"
+          }
+        }
+      }
+    },
+    {
+      "id": "contact_preferences",
+      "category": "profile",
+      "kind": "form",
+      "title": "Demo – Contact preferences",
+      "description": "Private optional contact details and an explicit contact preference.",
+      "next_steps": [
+        "Decide whether each optional contact field is needed. No checkbox is preselected.",
+        "Enable and map this form using the existing Profile forms settings.",
+        "This preference does not enroll anyone in a mailing list or send a message."
+      ],
+      "payload": {
+        "name": "Demo – Contact preferences",
+        "alias": "pcov_demo_contact_preferences",
+        "description": "Private optional contact details and an explicit contact preference.",
+        "target": {
+          "kind": "user",
+          "type": null
+        },
+        "workflow": {
+          "create_status": "pending",
+          "update_status": "preserve",
+          "allowed_statuses": [
+            "draft",
+            "pending"
+          ],
+          "comments": "inherit",
+          "guest_enabled": false,
+          "billing": {
+            "enabled": false
+          },
+          "validation_operation": "pcov_profile_edit",
+          "field_context": "profile_edit",
+          "access": {
+            "enabled": true,
+            "ownership": "own",
+            "allowed_fields": [
+              "f_first",
+              "f_last",
+              "f_phone",
+              "f_contact"
+            ],
+            "transitions": []
+          }
+        },
+        "schema": {
+          "fields": [
+            {
+              "id": "f_first",
+              "type": "text",
+              "label": "First name",
+              "key": "first",
+              "help": "",
+              "binding": {
+                "kind": "user_core",
+                "key": "first_name"
+              },
+              "required": false,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "profile_edit",
+                  "backend_profile"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "text": {
+                  "max_length": 100
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_last",
+              "type": "text",
+              "label": "Last name",
+              "key": "last",
+              "help": "",
+              "binding": {
+                "kind": "user_core",
+                "key": "last_name"
+              },
+              "required": false,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "profile_edit",
+                  "backend_profile"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "text": {
+                  "max_length": 100
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_phone",
+              "type": "phone",
+              "label": "Contact phone",
+              "key": "phone",
+              "help": "",
+              "binding": {
+                "kind": "user_meta",
+                "key": "contact_phone"
+              },
+              "required": false,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "profile_edit",
+                  "backend_profile"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "phone": {
+                  "max_length": 40
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_contact",
+              "type": "checkbox",
+              "label": "Contact preference",
+              "key": "contact",
+              "help": "",
+              "binding": {
+                "kind": "user_meta",
+                "key": "contact_preference"
+              },
+              "required": false,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "profile_edit",
+                  "backend_profile"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "checkbox": {
+                  "checked_label": "I welcome contact about my membership."
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            }
+          ],
+          "steps": [
+            {
+              "id": "step_main",
+              "label": "Details",
+              "condition": null,
+              "children": [
+                {
+                  "kind": "field",
+                  "field_id": "f_first"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_last"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_phone"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_contact"
+                }
+              ]
+            }
+          ],
+          "ui": {
+            "multi_step": false,
+            "progress": {
+              "kind": "steps",
+              "show_titles": true,
+              "active_color": "#2563eb",
+              "complete_color": "#16856b"
+            },
+            "previous_label": "Previous",
+            "next_label": "Next",
+            "submit_label": "Submit",
+            "theme_style": "plugin"
+          }
+        }
+      }
+    },
+    {
+      "id": "category",
+      "category": "terms",
+      "kind": "form",
+      "title": "Demo – Category details",
+      "description": "A name, slug and description for the existing Categories taxonomy.",
+      "next_steps": [
+        "Review the existing category target and native term permissions.",
+        "Enable and select this form in the existing taxonomy workflow.",
+        "No category or taxonomy is created until an authorized person explicitly submits the enabled form."
+      ],
+      "payload": {
+        "name": "Demo – Category details",
+        "alias": "pcov_demo_category",
+        "description": "A name, slug and description for the existing Categories taxonomy.",
+        "target": {
+          "kind": "term",
+          "type": "category"
+        },
+        "workflow": {
+          "create_status": "pending",
+          "update_status": "preserve",
+          "allowed_statuses": [
+            "draft",
+            "pending"
+          ],
+          "comments": "inherit",
+          "guest_enabled": false,
+          "billing": {
+            "enabled": false
+          },
+          "validation_operation": "pcov_term_create",
+          "field_context": "term_create",
+          "access": {
+            "enabled": true,
+            "taxonomies": [
+              "category"
+            ],
+            "allowed_fields": [
+              "f_name",
+              "f_slug",
+              "f_description"
+            ],
+            "transitions": []
+          }
+        },
+        "schema": {
+          "fields": [
+            {
+              "id": "f_name",
+              "type": "text",
+              "label": "Name",
+              "key": "name",
+              "help": "",
+              "binding": {
+                "kind": "term_core",
+                "key": "name"
+              },
+              "required": true,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "term_create",
+                  "term_edit"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "text": {
+                  "max_length": 200
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_slug",
+              "type": "text",
+              "label": "Slug",
+              "key": "slug",
+              "help": "",
+              "binding": {
+                "kind": "term_core",
+                "key": "slug"
+              },
+              "required": false,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "term_create",
+                  "term_edit"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "text": {
+                  "max_length": 200,
+                  "pattern_preset": "slug"
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_description",
+              "type": "textarea",
+              "label": "Description",
+              "key": "description",
+              "help": "",
+              "binding": {
+                "kind": "term_core",
+                "key": "description"
+              },
+              "required": false,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "term_create",
+                  "term_edit"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "textarea": {
+                  "rows": 4,
+                  "max_length": 2000
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            }
+          ],
+          "steps": [
+            {
+              "id": "step_main",
+              "label": "Details",
+              "condition": null,
+              "children": [
+                {
+                  "kind": "field",
+                  "field_id": "f_name"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_slug"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_description"
+                }
+              ]
+            }
+          ],
+          "ui": {
+            "multi_step": false,
+            "progress": {
+              "kind": "steps",
+              "show_titles": true,
+              "active_color": "#2563eb",
+              "complete_color": "#16856b"
+            },
+            "previous_label": "Previous",
+            "next_label": "Next",
+            "submit_label": "Submit",
+            "theme_style": "plugin"
+          }
+        }
+      }
+    },
+    {
+      "id": "tag",
+      "category": "terms",
+      "kind": "form",
+      "title": "Demo – Topic tag",
+      "description": "A concise tag name and optional description using existing Tags.",
+      "next_steps": [
+        "Review the existing tag target and native permissions.",
+        "Enable and select this form in the existing taxonomy workflow.",
+        "This starter adds no new taxonomy and changes no existing term."
+      ],
+      "payload": {
+        "name": "Demo – Topic tag",
+        "alias": "pcov_demo_tag",
+        "description": "A concise tag name and optional description using existing Tags.",
+        "target": {
+          "kind": "term",
+          "type": "post_tag"
+        },
+        "workflow": {
+          "create_status": "pending",
+          "update_status": "preserve",
+          "allowed_statuses": [
+            "draft",
+            "pending"
+          ],
+          "comments": "inherit",
+          "guest_enabled": false,
+          "billing": {
+            "enabled": false
+          },
+          "validation_operation": "pcov_term_create",
+          "field_context": "term_create",
+          "access": {
+            "enabled": true,
+            "taxonomies": [
+              "post_tag"
+            ],
+            "allowed_fields": [
+              "f_name",
+              "f_description"
+            ],
+            "transitions": []
+          }
+        },
+        "schema": {
+          "fields": [
+            {
+              "id": "f_name",
+              "type": "text",
+              "label": "Name",
+              "key": "name",
+              "help": "",
+              "binding": {
+                "kind": "term_core",
+                "key": "name"
+              },
+              "required": true,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "term_create",
+                  "term_edit"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "text": {
+                  "max_length": 200
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            },
+            {
+              "id": "f_description",
+              "type": "textarea",
+              "label": "Description",
+              "key": "description",
+              "help": "",
+              "binding": {
+                "kind": "term_core",
+                "key": "description"
+              },
+              "required": false,
+              "read_only": false,
+              "hidden": false,
+              "default": {
+                "source": "none"
+              },
+              "visibility": {
+                "contexts": [
+                  "term_create",
+                  "term_edit"
+                ],
+                "authentication": "authenticated",
+                "roles": [],
+                "plan_ids": [],
+                "user_ids": []
+              },
+              "condition": null,
+              "layout": {
+                "width": 100,
+                "class_tokens": [],
+                "element_id": null,
+                "icon": {
+                  "enabled": false,
+                  "name": "",
+                  "position": "before"
+                }
+              },
+              "options": {
+                "textarea": {
+                  "rows": 3,
+                  "max_length": 1000
+                }
+              },
+              "placement": {
+                "post": "below_content",
+                "profile_menu_id": null
+              },
+              "output": {
+                "public": false,
+                "email_link": false,
+                "locations": [],
+                "show_label": true
+              }
+            }
+          ],
+          "steps": [
+            {
+              "id": "step_main",
+              "label": "Details",
+              "condition": null,
+              "children": [
+                {
+                  "kind": "field",
+                  "field_id": "f_name"
+                },
+                {
+                  "kind": "field",
+                  "field_id": "f_description"
+                }
+              ]
+            }
+          ],
+          "ui": {
+            "multi_step": false,
+            "progress": {
+              "kind": "steps",
+              "show_titles": true,
+              "active_color": "#2563eb",
+              "complete_color": "#16856b"
+            },
+            "previous_label": "Previous",
+            "next_label": "Next",
+            "submit_label": "Submit",
+            "theme_style": "plugin"
+          }
+        }
+      }
+    },
+    {
+      "id": "sidebar_workspace",
+      "category": "portal",
+      "kind": "dashboard",
+      "title": "Demo – Content workspace",
+      "description": "A sidebar portal with actual Posts and Profile destinations.",
+      "next_steps": [
+        "Open Dashboards and review its disabled layout and destinations.",
+        "The saved audience is limited to the creating owner. Review audience and native permissions before enabling.",
+        "Use Tools → Setup report for missing pages, or choose an existing Portal placement. No page or access setting changes here."
+      ],
+      "payload": {
+        "title": "Demo – Content workspace",
+        "access": {
+          "audience": {
+            "authentication": "logged_in",
+            "roles": [],
+            "user_ids": []
+          },
+          "plan_ids": []
+        },
+        "layout": "sidebar",
+        "shell": "contained",
+        "home_panel": "content",
+        "panels": [
+          {
+            "id": "content",
+            "label": "Content",
+            "access": {
+              "audience": {
+                "authentication": "logged_in",
+                "roles": [],
+                "user_ids": []
+              },
+              "plan_ids": []
+            },
+            "destination": {
+              "type": "native",
+              "surface": "posts",
+              "params": {
+                "post_type": "post"
+              }
+            }
+          },
+          {
+            "id": "profile",
+            "label": "Profile",
+            "access": {
+              "audience": {
+                "authentication": "logged_in",
+                "roles": [],
+                "user_ids": []
+              },
+              "plan_ids": []
+            },
+            "destination": {
+              "type": "native",
+              "surface": "profile",
+              "params": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "horizontal_workspace",
+      "category": "portal",
+      "kind": "dashboard",
+      "title": "Demo – Account workspace",
+      "description": "Horizontal navigation between Profile and Content.",
+      "next_steps": [
+        "Open Dashboards and review its disabled layout and destinations.",
+        "The saved audience is limited to the creating owner. Review audience and native permissions before enabling.",
+        "Use Tools → Setup report for missing pages, or choose an existing Portal placement. No page or access setting changes here."
+      ],
+      "payload": {
+        "title": "Demo – Account workspace",
+        "access": {
+          "audience": {
+            "authentication": "logged_in",
+            "roles": [],
+            "user_ids": []
+          },
+          "plan_ids": []
+        },
+        "layout": "horizontal",
+        "shell": "contained",
+        "home_panel": "profile",
+        "panels": [
+          {
+            "id": "profile",
+            "label": "Profile",
+            "access": {
+              "audience": {
+                "authentication": "logged_in",
+                "roles": [],
+                "user_ids": []
+              },
+              "plan_ids": []
+            },
+            "destination": {
+              "type": "native",
+              "surface": "profile",
+              "params": {}
+            }
+          },
+          {
+            "id": "content",
+            "label": "Content",
+            "access": {
+              "audience": {
+                "authentication": "logged_in",
+                "roles": [],
+                "user_ids": []
+              },
+              "plan_ids": []
+            },
+            "destination": {
+              "type": "native",
+              "surface": "posts",
+              "params": {
+                "post_type": "post"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

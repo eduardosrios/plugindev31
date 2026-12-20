@@ -1,0 +1,28 @@
+.pcov-dashboard-editor { max-width: 1120px; }
+.pcov-dashboard-editor [hidden] { display: none !important; }
+.pcov-dashboard-editor__row { margin: 0 0 18px; }
+.pcov-dashboard-editor__row > label, .pcov-dashboard-editor > section > label { display: block; font-weight: 600; margin-bottom: 6px; }
+.pcov-dashboard-editor input[type="text"], .pcov-dashboard-editor input[type="url"], .pcov-dashboard-editor select { width: min(100%, 560px); max-width: 100%; }
+.pcov-dashboard-editor input[type="number"] { width: min(100%, 240px); }
+.pcov-dashboard-editor .description { max-width: 76ch; margin-top: 6px; }
+.pcov-dashboard-editor__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.pcov-dashboard-editor fieldset { border: 1px solid #dcdcde; padding: 18px; margin: 18px 0 0; min-width: 0; }
+.pcov-dashboard-editor legend { font-weight: 600; padding: 0 6px; }
+.pcov-dashboard-editor__panel { border: 1px solid #c3c4c7; border-radius: 4px; margin-bottom: 16px; background: #fff; }
+.pcov-dashboard-editor summary { cursor: pointer; font-weight: 600; padding: 14px 16px; }
+.pcov-dashboard-editor__panel-body { border-top: 1px solid #dcdcde; padding: 18px; }
+.pcov-dashboard-editor__panel-body > details { border-top: 1px solid #dcdcde; margin-top: 18px; }
+.pcov-dashboard-editor__panel-body > details > summary { padding-left: 0; }
+.pcov-dashboard-editor__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.pcov-dashboard-editor__actions .button-link-delete { margin-left: auto; }
+.pcov-dashboard-editor__actions .button-link-delete:disabled { color: #646970; cursor: default; text-decoration: none; }
+.pcov-dashboard-editor__save { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.pcov-dashboard-editor__save p { flex-basis: 100%; margin: 0; }
+.pcov-dashboard-editor :focus-visible { outline: 2px solid #1047dc; outline-offset: 3px; }
+.pcov-dashboard-editor [role="alert"] { color: #8a1717; }
+@media (max-width: 720px) {
+ .pcov-dashboard-editor__pair { grid-template-columns: minmax(0, 1fr); gap: 0; }
+ .pcov-dashboard-editor__panel-body { padding: 14px; }
+ .pcov-dashboard-editor__actions .button-link-delete { margin-left: 0; }
+ .pcov-dashboard-editor__row > input, .pcov-dashboard-editor__row > select { min-width: 0; }
+}
